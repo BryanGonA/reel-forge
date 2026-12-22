@@ -550,6 +550,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <div className="flex w-full flex-col items-center space-y-3">
               <div className="overflow-hidden rounded-[28px] border-4 border-[#18141F] bg-[#18141F] shadow-xl">
                 <Player
+                  key={`reel-player-${activeReel.id}`}
                   component={ViralRetentionReel}
                   inputProps={{ ...activeReel.renderProps, showSafeZone }}
                   durationInFrames={Math.max(
@@ -596,6 +597,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <div className="flex w-full flex-col items-center space-y-3">
               <div className="overflow-hidden rounded-[24px] border-4 border-[#18141F] bg-white shadow-xl">
                 <Player
+                  key={`post-player-${activePost.id}-${activePost.format}-${activeSlideIdx}`}
                   component={SocialPostStill}
                   inputProps={{
                     id: activePost.id,
