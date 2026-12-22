@@ -10,12 +10,18 @@ import {
 } from "node:fs";
 import path from "node:path";
 import {
+  BrandAvatarSchema,
   BrandProfileSchema,
   PostProjectSchema,
   ReelProjectSchema,
+  Scene3DProjectSchema,
+  StoryProjectSchema,
+  type BrandAvatar,
   type BrandProfile,
   type PostProject,
   type ReelProject,
+  type Scene3DProject,
+  type StoryProject,
 } from "../../shared/types.ts";
 
 export function slugifyName(value: string): string {
@@ -41,6 +47,9 @@ export class WorkspaceStore {
   private readonly brandsDir: string;
   private readonly reelsDir: string;
   private readonly postsDir: string;
+  private readonly storiesDir: string;
+  private readonly scenes3dDir: string;
+  private readonly avatarsDir: string;
   readonly uploadsDir: string;
   readonly audioDir: string;
   readonly rendersDir: string;
@@ -50,6 +59,9 @@ export class WorkspaceStore {
     this.brandsDir = path.join(this.workspaceDir, "brands");
     this.reelsDir = path.join(this.workspaceDir, "reels");
     this.postsDir = path.join(this.workspaceDir, "posts");
+    this.storiesDir = path.join(this.workspaceDir, "stories");
+    this.scenes3dDir = path.join(this.workspaceDir, "scenes3d");
+    this.avatarsDir = path.join(this.workspaceDir, "avatars");
     this.uploadsDir = path.join(this.workspaceDir, "uploads");
     this.audioDir = path.join(this.workspaceDir, "audio");
     this.rendersDir = path.join(this.workspaceDir, "renders");
@@ -59,6 +71,9 @@ export class WorkspaceStore {
       this.brandsDir,
       this.reelsDir,
       this.postsDir,
+      this.storiesDir,
+      this.scenes3dDir,
+      this.avatarsDir,
       this.uploadsDir,
       this.audioDir,
       this.rendersDir,
@@ -230,9 +245,117 @@ export class WorkspaceStore {
     return parsed;
   }
 
+  // --- Stories (9:16 Story Arcs) ---
+  listStories(brandId?: string): StoryProject[] {
+    const files = readdirSync(this.storiesDir).filter((f) => f.endsWith(".json"));
+    const items: StoryProject[] = [];
+    for (const file of files) {
+      try {
+        const parsed = StoryProjectSchema.parse(
+          JSON.parse(readFileSync(path.join(this.storiesDir, file), "utf8")),
+        );
+        if (!brandId || parsed.brandId === brandId) items.push(parsed);
+      } catch {
+        // Skip invalid files
+      }
+    }
+    return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  getStory(id: string): StoryProject | null {
+    const safeId = this.assertId(id);
+    const filePath = path.join(this.storiesDir, `${safeId}.json`);
+    if (!existsSync(filePath)) return null;
+    return StoryProjectSchema.parse(JSON.parse(readFileSync(filePath, "utf8")));
+  }
+
+  saveStory(story: StoryProject): StoryProject {
+    const parsed = StoryProjectSchema.parse({
+      ...story,
+      updatedAt: new Date().toISOString(),
+    });
+    const safeId = this.assertId(parsed.id);
+    this.writeJsonAtomic(path.join(this.storiesDir, `${safeId}.json`), parsed);
+    return parsed;
+  }
+
+  // --- 3D Scenes (@remotion/three + Sculta) ---
+  listScenes3D(brandId?: string): Scene3DProject[] {
+    const files = readdirSync(this.scenes3dDir).filter((f) => f.endsWith(".json"));
+    const items: Scene3DProject[] = [];
+    for (const file of files) {
+      try {
+        const parsed = Scene3DProjectSchema.parse(
+          JSON.parse(readFileSync(path.join(this.scenes3dDir, file), "utf8")),
+        );
+        if (!brandId || parsed.brandId === brandId) items.push(parsed);
+      } catch {
+        // Skip invalid files
+      }
+    }
+    return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  getScene3D(id: string): Scene3DProject | null {
+    const safeId = this.assertId(id);
+    const filePath = path.join(this.scenes3dDir, `${safeId}.json`);
+    if (!existsSync(filePath)) return null;
+    return Scene3DProjectSchema.parse(JSON.parse(readFileSync(filePath, "utf8")));
+  }
+
+  saveScene3D(scene: Scene3DProject): Scene3DProject {
+    const parsed = Scene3DProjectSchema.parse({
+      ...scene,
+      updatedAt: new Date().toISOString(),
+    });
+    const safeId = this.assertId(parsed.id);
+    this.writeJsonAtomic(path.join(this.scenes3dDir, `${safeId}.json`), parsed);
+    return parsed;
+  }
+
+  // --- Persistent Brand Avatars ---
+  listAvatars(brandId?: string): BrandAvatar[] {
+    const files = readdirSync(this.avatarsDir).filter((f) => f.endsWith(".json"));
+    const items: BrandAvatar[] = [];
+    for (const file of files) {
+      try {
+        const parsed = BrandAvatarSchema.parse(
+          JSON.parse(readFileSync(path.join(this.avatarsDir, file), "utf8")),
+        );
+        if (!brandId || parsed.brandId === brandId) items.push(parsed);
+      } catch {
+        // Skip invalid files
+      }
+    }
+    return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  getAvatar(id: string): BrandAvatar | null {
+    const safeId = this.assertId(id);
+    const filePath = path.join(this.avatarsDir, `${safeId}.json`);
+    if (!existsSync(filePath)) return null;
+    return BrandAvatarSchema.parse(JSON.parse(readFileSync(filePath, "utf8")));
+  }
+
+  saveAvatar(avatar: BrandAvatar): BrandAvatar {
+    const parsed = BrandAvatarSchema.parse({
+      ...avatar,
+      updatedAt: new Date().toISOString(),
+    });
+    const safeId = this.assertId(parsed.id);
+    this.writeJsonAtomic(path.join(this.avatarsDir, `${safeId}.json`), parsed);
+    return parsed;
+  }
+
+  deleteAvatar(id: string): void {
+    const safeId = this.assertId(id);
+    const filePath = path.join(this.avatarsDir, `${safeId}.json`);
+    if (existsSync(filePath)) unlinkSync(filePath);
+  }
+
   saveUploadedAsset(params: {
     brandSlug: string;
-    category: "videos" | "photos" | "music";
+    category: "videos" | "photos" | "music" | "models" | "avatars";
     originalName: string;
     bytes: Buffer;
   }): { relativePath: string; publicUrl: string } {

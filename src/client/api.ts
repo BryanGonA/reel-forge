@@ -1,12 +1,17 @@
 import type {
   ArtDirection,
   BackgroundTheme,
+  BrandAvatar,
   BrandProfile,
+  MarketingAngle,
   PostFormat,
   PostProject,
   ReelProject,
+  Scene3DPreset,
+  Scene3DProject,
   SetupStatus,
   SourceItem,
+  StoryProject,
 } from "../shared/types.ts";
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -23,6 +28,25 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     throw new Error(data.error || data.message || `HTTP ${res.status}`);
   }
   return data;
+}
+
+export interface MarketingAdvice {
+  angleLabel: string;
+  whyItWorks: string;
+  recommendedHook: string;
+  storyTip: string;
+  avoidMistake: string;
+  usedAi: boolean;
+}
+
+export interface RenderJob {
+  id: string;
+  kind: "reel" | "post" | "story" | "scene3d";
+  projectId: string;
+  status: "queued" | "bundling" | "rendering" | "done" | "error";
+  progress: number;
+  outputs: string[];
+  error?: string;
 }
 
 export const api = {
@@ -84,10 +108,10 @@ export const api = {
 
   uploadLocalFile: async (params: {
     file: File;
-    category: "videos" | "photos" | "music";
+    category: "videos" | "photos" | "music" | "models" | "avatars";
     brandId?: string;
     brandSlug?: string;
-  }): Promise<{ source: SourceItem; publicUrl: string }> => {
+  }): Promise<{ source?: SourceItem; publicUrl: string; relativePath?: string }> => {
     const qs = new URLSearchParams({
       category: params.category,
       filename: params.file.name,
@@ -101,7 +125,12 @@ export const api = {
       },
       body: params.file,
     });
-    const data = (await res.json()) as { source: SourceItem; publicUrl: string; error?: string };
+    const data = (await res.json()) as {
+      source?: SourceItem;
+      publicUrl: string;
+      relativePath?: string;
+      error?: string;
+    };
     if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
     return data;
   },
@@ -123,6 +152,68 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  // --- AI Enhancers & Creative Director ---
+  enhanceContent: (payload: {
+    brandId: string;
+    mode: "prompt" | "script" | "caption" | "slide";
+    inputText: string;
+    slideContext?: { eyebrow: string; headline: string; body: string; role: string };
+  }) =>
+    apiJson<{
+      improvedText: string;
+      notes: string;
+      usedAi: boolean;
+      slideFields?: { eyebrow: string; headline: string; body: string };
+    }>("/api/ai/enhance", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  redesignArtDirection: (payload: {
+    brandId: string;
+    kind: "reel" | "post" | "story" | "scene3d";
+    projectId: string;
+    instruction?: string;
+  }) =>
+    apiJson<{
+      artDirection: ArtDirection;
+      reel?: ReelProject;
+      post?: PostProject;
+      story?: StoryProject;
+      scene?: Scene3DProject;
+    }>("/api/ai/redesign", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  // --- Marketing Psychology & Express Batch Factory ---
+  getMarketingAdvice: (payload: {
+    brandId: string;
+    topic: string;
+    angle: MarketingAngle;
+  }) =>
+    apiJson<{ advice: MarketingAdvice }>("/api/marketing/advice", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  generateExpressPack: (payload: {
+    brandId: string;
+    topic: string;
+    angle: MarketingAngle;
+    avatarId?: string;
+  }) =>
+    apiJson<{
+      reel: ReelProject;
+      post: PostProject;
+      story: StoryProject;
+      advice: MarketingAdvice;
+    }>("/api/factory/pack", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  // --- Reels ---
   listReels: (brandId: string) =>
     apiJson<{ reels: ReelProject[] }>(`/api/reels?brandId=${encodeURIComponent(brandId)}`),
 
@@ -130,6 +221,8 @@ export const api = {
     brandId: string;
     topic: string;
     backgroundTheme?: BackgroundTheme;
+    marketingAngle?: MarketingAngle;
+    avatarId?: string;
   }) =>
     apiJson<{ reel: ReelProject }>("/api/reels/generate", {
       method: "POST",
@@ -170,6 +263,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  // --- Posts & Carousels ---
   listPosts: (brandId: string) =>
     apiJson<{ posts: PostProject[] }>(`/api/posts?brandId=${encodeURIComponent(brandId)}`),
 
@@ -179,6 +273,7 @@ export const api = {
     format: PostFormat;
     slideCount: number;
     backgroundTheme?: BackgroundTheme;
+    marketingAngle?: MarketingAngle;
   }) =>
     apiJson<{ post: PostProject }>("/api/posts/generate", {
       method: "POST",
@@ -196,46 +291,96 @@ export const api = {
       method: "POST",
     }),
 
-  enhanceContent: (payload: {
+  // --- Story Arcs ---
+  listStories: (brandId: string) =>
+    apiJson<{ stories: StoryProject[] }>(`/api/stories?brandId=${encodeURIComponent(brandId)}`),
+
+  generateStory: (payload: {
     brandId: string;
-    mode: "prompt" | "script" | "caption" | "slide";
-    inputText: string;
-    slideContext?: { eyebrow: string; headline: string; body: string; role: string };
+    topic: string;
+    angle: MarketingAngle;
+    avatarId?: string;
   }) =>
-    apiJson<{
-      improvedText: string;
-      notes: string;
-      usedAi: boolean;
-      slideFields?: { eyebrow: string; headline: string; body: string };
-    }>("/api/ai/enhance", {
+    apiJson<{ story: StoryProject }>("/api/stories/generate", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 
-  redesignArtDirection: (payload: {
+  updateStory: (storyId: string, patch: Partial<StoryProject>) =>
+    apiJson<{ story: StoryProject }>(`/api/stories/${encodeURIComponent(storyId)}`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+
+  startStoryRender: (storyId: string) =>
+    apiJson<{ job: RenderJob }>(`/api/stories/${encodeURIComponent(storyId)}/render`, {
+      method: "POST",
+    }),
+
+  // --- 3D Studio (@remotion/three + Sculta) ---
+  listScenes3D: (brandId: string) =>
+    apiJson<{ scenes: Scene3DProject[] }>(`/api/scenes3d?brandId=${encodeURIComponent(brandId)}`),
+
+  generateScene3D: (payload: {
     brandId: string;
-    kind: "reel" | "post";
-    projectId: string;
-    instruction?: string;
+    prompt: string;
+    preset?: Scene3DPreset;
+    glbSrc?: string;
+    textureImageSrc?: string;
+    cameraMotion?: "orbit-360" | "hero-sweep" | "float-tilt";
+    lightingMood?: "studio-soft" | "dramatic-rim" | "warm-sunset";
   }) =>
-    apiJson<{ artDirection: ArtDirection; reel?: ReelProject; post?: PostProject }>(
-      "/api/ai/redesign",
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-      },
+    apiJson<{ scene: Scene3DProject }>("/api/scenes3d/generate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateScene3D: (sceneId: string, patch: Partial<Scene3DProject>) =>
+    apiJson<{ scene: Scene3DProject }>(`/api/scenes3d/${encodeURIComponent(sceneId)}`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+
+  compileSculta: (sceneId: string, scultaPipeCode: string) =>
+    apiJson<{ ok: boolean; message: string; scene: Scene3DProject }>(
+      `/api/scenes3d/${encodeURIComponent(sceneId)}/compile-sculta`,
+      { method: "POST", body: JSON.stringify({ scultaPipeCode }) },
     ),
+
+  startScene3DRender: (sceneId: string) =>
+    apiJson<{ job: RenderJob }>(`/api/scenes3d/${encodeURIComponent(sceneId)}/render`, {
+      method: "POST",
+    }),
+
+  // --- Persistent Brand Avatars ---
+  listAvatars: (brandId: string) =>
+    apiJson<{ avatars: BrandAvatar[] }>(`/api/avatars?brandId=${encodeURIComponent(brandId)}`),
+
+  createAvatar: (payload: {
+    brandId: string;
+    name: string;
+    role?: string;
+    visualPrompt?: string;
+    referenceImageUrl?: string;
+    voiceName?: string;
+    voiceStyle?: string;
+  }) =>
+    apiJson<{ avatar: BrandAvatar }>("/api/avatars", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  generateAvatarImage: (avatarId: string) =>
+    apiJson<{ ok: boolean; message: string; avatar: BrandAvatar }>(
+      `/api/avatars/${encodeURIComponent(avatarId)}/generate-image`,
+      { method: "POST" },
+    ),
+
+  deleteAvatar: (avatarId: string) =>
+    apiJson<{ ok: boolean }>(`/api/avatars/${encodeURIComponent(avatarId)}`, {
+      method: "DELETE",
+    }),
 
   getJob: (jobId: string) =>
     apiJson<{ job: RenderJob }>(`/api/jobs/${encodeURIComponent(jobId)}`),
 };
-
-export interface RenderJob {
-  id: string;
-  kind: "reel" | "post";
-  projectId: string;
-  status: "queued" | "bundling" | "rendering" | "done" | "error";
-  progress: number;
-  outputs: string[];
-  error?: string;
-}

@@ -5,10 +5,15 @@ import {
   mapSurfaceToLegacyTheme,
 } from "../../shared/art-direction.ts";
 import {
+  buildMarketingPromptBlock,
+  MARKETING_FRAMEWORKS,
+} from "../../shared/marketing-frameworks.ts";
+import {
   ArtDirectionSchema,
   type ArtDirection,
   type BackgroundTheme,
   type BrandProfile,
+  type MarketingAngle,
   type PostFormat,
   type PostProject,
   type PostSlide,
@@ -99,6 +104,8 @@ export async function generateViralReelProject(params: {
   brand: BrandProfile;
   topic: string;
   backgroundTheme?: BackgroundTheme;
+  marketingAngle?: MarketingAngle;
+  avatarImageUrl?: string;
   apiKey?: string;
   textModel?: string;
 }): Promise<ReelProject> {
@@ -110,6 +117,8 @@ export async function generateViralReelProject(params: {
   const localVideo = pickLocalVideo(params.brand);
   const primaryProduct = params.brand.sources.find((s) => s.kind === "web" || s.priceLabel);
   const fallbackArt = deriveBrandArtDirection(params.brand, Boolean(localVideo));
+  const angle = params.marketingAngle ?? "loss-aversion";
+  const fw = MARKETING_FRAMEWORKS[angle];
 
   let draft: z.infer<typeof GeneratedScriptSchema> | null = null;
 
@@ -117,7 +126,8 @@ export async function generateViralReelProject(params: {
     const sourcesText = summarizeBrandSources(params.brand);
 
     const systemInstruction = [
-      "You are BOTH an award-winning Creative Director and a viral Instagram Reels & TikTok director applying `reels-script` and `short-form-video` retention mechanics.",
+      "You are BOTH an award-winning Creative Director and a viral Instagram Reels & TikTok director applying `reels-script`, `short-form-video`, and `marketing-psychology` frameworks.",
+      buildMarketingPromptBlock(angle),
       "Content Rules:",
       "- ONE sharp, unforgettable idea per Reel. Never list unrelated catalog items.",
       "- Write in crisp, natural neutral Spanish matching the brand's exact tone and audience.",
@@ -311,6 +321,8 @@ export async function generateViralReelProject(params: {
     voiceName: params.brand.defaultVoiceName,
     seoCaption: finalDraft.seoCaption,
     productionNotes: finalDraft.productionNotes,
+    marketingAngle: angle,
+    marketingRationale: fw.psychologyPrinciple,
     renderProps: {
       id,
       title: finalDraft.title,
@@ -320,6 +332,7 @@ export async function generateViralReelProject(params: {
       backgroundTheme: legacyTheme,
       artDirection,
       backgroundVideoSrc: localVideo,
+      avatarImageUrl: params.avatarImageUrl,
       accentColor: artDirection.accentColor,
       highlightColor: artDirection.highlightColor,
       musicSrc: pickLocalMusic(params.brand),
@@ -436,6 +449,7 @@ export async function generatePostFromResource(params: {
   format?: PostFormat;
   slideCount?: number;
   backgroundTheme?: BackgroundTheme;
+  marketingAngle?: MarketingAngle;
   apiKey?: string;
   textModel?: string;
 }): Promise<PostProject> {
@@ -445,13 +459,16 @@ export async function generatePostFromResource(params: {
   const firstSource = params.brand.sources[0];
   const slideCount = Math.min(Math.max(params.slideCount ?? 4, 1), 4);
   const fallbackArt = deriveBrandArtDirection(params.brand, false);
+  const angle = params.marketingAngle ?? "contrast-effect";
+  const fw = MARKETING_FRAMEWORKS[angle];
 
   let aiDraft: z.infer<typeof GeneratedPostSchema> | null = null;
 
   if (params.apiKey?.trim()) {
     const sourcesText = summarizeBrandSources(params.brand);
     const systemInstruction = [
-      "You are an editorial Creative Director and Instagram Carousel strategist.",
+      "You are an editorial Creative Director and Instagram Carousel strategist applying `marketing-psychology` and `social-content`.",
+      buildMarketingPromptBlock(angle),
       `Design a ${slideCount}-slide ${params.format ?? "4:5"} Instagram ${slideCount === 1 ? "single post" : "carousel"} tailored specifically to this brand's identity, niche, and audience.`,
       "Rules:",
       "- Write in crisp, high-impact neutral Spanish matching the brand tone.",
@@ -551,6 +568,8 @@ export async function generatePostFromResource(params: {
       accentColor: artDirection.accentColor,
       highlightColor: artDirection.highlightColor,
       caption: aiDraft.caption,
+      marketingAngle: angle,
+      marketingRationale: fw.psychologyPrinciple,
       slides,
       renderedPngs: [],
       createdAt: now,
@@ -611,6 +630,8 @@ export async function generatePostFromResource(params: {
     accentColor: artDirection.accentColor,
     highlightColor: artDirection.highlightColor,
     caption: `${params.topic || params.brand.tagline}\n\n${params.brand.freeShippingNote}\nTienda: ${params.brand.websiteUrl || params.brand.instagramHandle}\n\n#${params.brand.slug.replace(/-/g, "")} #emprendedores #contenido`,
+    marketingAngle: angle,
+    marketingRationale: fw.psychologyPrinciple,
     slides: allSlides.slice(0, slideCount),
     renderedPngs: [],
     createdAt: now,

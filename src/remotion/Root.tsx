@@ -3,10 +3,16 @@ import { Composition, Still, type CalculateMetadataFunction } from "remotion";
 import {
   PostStillPropsSchema,
   ReelRenderPropsSchema,
+  Scene3DPropsSchema,
+  StoryStillPropsSchema,
   type PostStillProps,
   type ReelRenderProps,
+  type Scene3DProps,
+  type StoryStillProps,
 } from "../shared/types.ts";
+import { Scene3DVideo } from "./Scene3DVideo.tsx";
 import { SocialPostStill } from "./SocialPostStill.tsx";
+import { StoryArcStill } from "./StoryArcStill.tsx";
 import { ViralRetentionReel } from "./ViralRetentionReel.tsx";
 
 const DEFAULT_REEL_PROPS: ReelRenderProps = {
@@ -67,6 +73,39 @@ const DEFAULT_POST_PROPS: PostStillProps = {
   },
 };
 
+const DEFAULT_STORY_PROPS: StoryStillProps = {
+  id: "demo-story",
+  brandName: "Demo Studio",
+  handle: "@tu_marca",
+  storeUrl: "tu-tienda.example.com",
+  accentColor: "#E63956",
+  highlightColor: "#F5C451",
+  frameIndex: 0,
+  totalFrames: 4,
+  frame: {
+    id: "frame-1",
+    kind: "hook-poll",
+    stepLabel: "1 · ENGANCHE",
+    headline: "¿Tus clientes presumen tus pedidos en historias?",
+    body: "Vota rápido y descubre el cambio de presentación más simple:",
+    pollOptionA: "Todavía no",
+    pollOptionB: "Quiero lograrlo ya",
+  },
+};
+
+const DEFAULT_SCENE3D_PROPS: Scene3DProps = {
+  id: "demo-3d",
+  brandName: "Demo Studio",
+  handle: "@tu_marca",
+  fps: 30,
+  durationSeconds: 8,
+  preset: "bottle-label",
+  headline: "Tu empaque en 3D real",
+  sublabel: "Generado con Three.js y Sculta sin instalar Blender",
+  cameraMotion: "orbit-360",
+  lightingMood: "studio-soft",
+};
+
 const calculateReelMetadata: CalculateMetadataFunction<ReelRenderProps> = async ({
   props,
 }) => {
@@ -87,6 +126,19 @@ const calculatePostMetadata: CalculateMetadataFunction<PostStillProps> = async (
   height: props.format === "1:1" ? 1080 : 1350,
   defaultOutName: `${props.id}-slide-${props.slideIndex + 1}.png`,
 });
+
+const calculateScene3DMetadata: CalculateMetadataFunction<Scene3DProps> = async ({
+  props,
+}) => {
+  const fps = props.fps ?? 30;
+  return {
+    fps,
+    width: 1080,
+    height: 1920,
+    durationInFrames: Math.max(fps * 4, Math.round(props.durationSeconds * fps)),
+    defaultOutName: `${props.id}.mp4`,
+  };
+};
 
 export const RemotionRoot: React.FC = () => (
   <>
@@ -109,6 +161,25 @@ export const RemotionRoot: React.FC = () => (
       height={1350}
       defaultProps={DEFAULT_POST_PROPS}
       calculateMetadata={calculatePostMetadata}
+    />
+    <Still
+      id="StoryArcStill"
+      component={StoryArcStill}
+      schema={StoryStillPropsSchema}
+      width={1080}
+      height={1920}
+      defaultProps={DEFAULT_STORY_PROPS}
+    />
+    <Composition
+      id="Scene3DVideo"
+      component={Scene3DVideo}
+      schema={Scene3DPropsSchema}
+      durationInFrames={Math.round(DEFAULT_SCENE3D_PROPS.durationSeconds * 30)}
+      fps={30}
+      width={1080}
+      height={1920}
+      defaultProps={DEFAULT_SCENE3D_PROPS}
+      calculateMetadata={calculateScene3DMetadata}
     />
   </>
 );

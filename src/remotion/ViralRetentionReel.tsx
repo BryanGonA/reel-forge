@@ -583,6 +583,49 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
         fontFamily={bodyFont}
       />
 
+      {props.avatarImageUrl ? (
+        <div
+          style={{
+            position: "absolute",
+            top: 44,
+            left: 44,
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            backgroundColor: palette.isDark ? "rgba(22,19,29,0.78)" : "rgba(255,255,255,0.88)",
+            border: `2px solid ${effectiveDir.accentColor}`,
+            borderRadius: 999,
+            padding: "8px 22px 8px 8px",
+            boxShadow: "0 10px 28px rgba(0,0,0,0.16)",
+          }}
+        >
+          <div
+            style={{
+              width: 68,
+              height: 68,
+              borderRadius: "50%",
+              overflow: "hidden",
+              flexShrink: 0,
+            }}
+          >
+            <Img
+              src={resolveMediaUrl(props.avatarImageUrl, props.assetBaseUrl)}
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+          </div>
+          <span
+            style={{
+              fontFamily: bodyFont,
+              fontSize: 22,
+              fontWeight: 800,
+              color: palette.isDark ? "#FAF8F5" : "#16131C",
+            }}
+          >
+            {props.brandName}
+          </span>
+        </div>
+      ) : null}
+
       {props.showSafeZone ? <SafeZoneGuide /> : null}
 
       {props.voiceoverSrc ? (

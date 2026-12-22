@@ -8,6 +8,16 @@ export const BackgroundThemeSchema = z.enum([
 ]);
 export type BackgroundTheme = z.infer<typeof BackgroundThemeSchema>;
 
+export const MarketingAngleSchema = z.enum([
+  "loss-aversion",
+  "contrast-effect",
+  "jobs-to-be-done",
+  "social-proof",
+  "curiosity-gap",
+  "ikea-endowment",
+]);
+export type MarketingAngle = z.infer<typeof MarketingAngleSchema>;
+
 export const ArtDirectionSurfaceSchema = z.enum([
   "atelier-canvas",
   "kinetic-editorial",
@@ -175,6 +185,7 @@ export const ReelRenderPropsSchema = z.object({
   backgroundVideoSrc: z.string().optional(),
   accentColor: z.string().default("#FF3B6B"),
   highlightColor: z.string().default("#FFE600"),
+  avatarImageUrl: z.string().optional(),
   voiceoverSrc: z.string().optional(),
   musicSrc: z.string().optional(),
   assetBaseUrl: z.string().optional(),
@@ -194,6 +205,8 @@ export const ReelProjectSchema = z.object({
   voiceName: z.string().default("Zephyr"),
   seoCaption: z.string().default(""),
   productionNotes: z.string().default(""),
+  marketingAngle: MarketingAngleSchema.optional(),
+  marketingRationale: z.string().optional(),
   renderProps: ReelRenderPropsSchema,
   lastRenderedMp4: z.string().optional(),
   createdAt: z.string(),
@@ -248,6 +261,8 @@ export const PostProjectSchema = z.object({
   accentColor: z.string().default("#FF3B6B"),
   highlightColor: z.string().default("#FFE600"),
   caption: z.string().default(""),
+  marketingAngle: MarketingAngleSchema.optional(),
+  marketingRationale: z.string().optional(),
   slides: z.array(PostSlideSchema).min(1),
   renderedPngs: z.array(z.string()).default([]),
   createdAt: z.string(),
@@ -255,11 +270,123 @@ export const PostProjectSchema = z.object({
 });
 export type PostProject = z.infer<typeof PostProjectSchema>;
 
+// --- Story Arcs (9:16 Interactive Instagram / TikTok Stories) ---
+export const StoryFrameKindSchema = z.enum([
+  "hook-poll",
+  "tension",
+  "behind-scenes",
+  "product-drop",
+  "dm-cta",
+]);
+export type StoryFrameKind = z.infer<typeof StoryFrameKindSchema>;
+
+export const StoryFrameSchema = z.object({
+  id: z.string().min(1),
+  kind: StoryFrameKindSchema,
+  stepLabel: z.string(),
+  headline: z.string(),
+  body: z.string().default(""),
+  stickerPrompt: z.string().optional(),
+  pollOptionA: z.string().optional(),
+  pollOptionB: z.string().optional(),
+  ctaLabel: z.string().optional(),
+  imageSrc: z.string().optional(),
+  avatarImageSrc: z.string().optional(),
+});
+export type StoryFrame = z.infer<typeof StoryFrameSchema>;
+
+export const StoryStillPropsSchema = z.object({
+  id: z.string().min(1),
+  brandName: z.string().default("ReelForge"),
+  handle: z.string().default(""),
+  storeUrl: z.string().default(""),
+  artDirection: ArtDirectionSchema.optional(),
+  accentColor: z.string().default("#E63956"),
+  highlightColor: z.string().default("#F5C451"),
+  frameIndex: z.number().int().nonnegative().default(0),
+  totalFrames: z.number().int().positive().default(4),
+  assetBaseUrl: z.string().optional(),
+  frame: StoryFrameSchema,
+});
+export type StoryStillProps = z.infer<typeof StoryStillPropsSchema>;
+
+export const StoryProjectSchema = z.object({
+  id: z.string().min(1),
+  brandId: z.string().min(1),
+  title: z.string().min(1),
+  marketingAngle: MarketingAngleSchema.default("curiosity-gap"),
+  marketingRationale: z.string().default(""),
+  artDirection: ArtDirectionSchema.optional(),
+  frames: z.array(StoryFrameSchema).min(1).max(6),
+  renderedPngs: z.array(z.string()).default([]),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type StoryProject = z.infer<typeof StoryProjectSchema>;
+
+// --- Lightweight 3D Studio (@remotion/three + optional sculta-3d .glb) ---
+export const Scene3DPresetSchema = z.enum([
+  "bottle-label",
+  "gift-box",
+  "floating-card",
+  "pedestal-showcase",
+  "custom-glb",
+]);
+export type Scene3DPreset = z.infer<typeof Scene3DPresetSchema>;
+
+export const Scene3DPropsSchema = z.object({
+  id: z.string().min(1),
+  brandName: z.string().default("ReelForge"),
+  handle: z.string().default(""),
+  fps: z.number().int().min(24).max(60).default(30),
+  durationSeconds: z.number().min(4).max(20).default(8),
+  preset: Scene3DPresetSchema.default("bottle-label"),
+  glbSrc: z.string().optional(),
+  textureImageSrc: z.string().optional(),
+  headline: z.string().default("Diseño 3D en movimiento"),
+  sublabel: z.string().default(""),
+  priceLabel: z.string().optional(),
+  cameraMotion: z.enum(["orbit-360", "hero-sweep", "float-tilt"]).default("orbit-360"),
+  lightingMood: z.enum(["studio-soft", "dramatic-rim", "warm-sunset"]).default("studio-soft"),
+  artDirection: ArtDirectionSchema.optional(),
+  assetBaseUrl: z.string().optional(),
+});
+export type Scene3DProps = z.infer<typeof Scene3DPropsSchema>;
+
+export const Scene3DProjectSchema = z.object({
+  id: z.string().min(1),
+  brandId: z.string().min(1),
+  title: z.string().min(1),
+  scultaPrompt: z.string().default(""),
+  scultaPipeCode: z.string().default(""),
+  renderProps: Scene3DPropsSchema,
+  lastRenderedMp4: z.string().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Scene3DProject = z.infer<typeof Scene3DProjectSchema>;
+
+// --- Persistent Brand Avatars (Character Bible) ---
+export const BrandAvatarSchema = z.object({
+  id: z.string().min(1),
+  brandId: z.string().min(1),
+  name: z.string().min(1),
+  role: z.string().default("Presentador de marca"),
+  visualPrompt: z.string().default(""),
+  referenceImageUrl: z.string().default(""),
+  voiceName: z.string().default("Zephyr"),
+  voiceStyle: z.string().default(""),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type BrandAvatar = z.infer<typeof BrandAvatarSchema>;
+
 export interface SetupStatus {
   nodeVersion: string;
   platform: string;
   arch: string;
   remotionBrowserReady: boolean;
+  scultaInstalled: boolean;
   geminiConfigured: boolean;
   geminiModel: string;
   geminiTtsModel: string;

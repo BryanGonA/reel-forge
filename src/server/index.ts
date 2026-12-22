@@ -4,10 +4,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   BackgroundThemeSchema,
+  BrandAvatarSchema,
   BrandProfileSchema,
+  MarketingAngleSchema,
   PostFormatSchema,
   PostProjectSchema,
   ReelProjectSchema,
+  Scene3DPresetSchema,
+  Scene3DProjectSchema,
+  StoryProjectSchema,
 } from "../shared/types.ts";
 import { mapSurfaceToLegacyTheme } from "../shared/art-direction.ts";
 import {
@@ -15,6 +20,17 @@ import {
   enhanceUserContentWithAI,
   type EnhanceMode,
 } from "./services/ai-director.ts";
+import { generateBrandAvatarImage } from "./services/avatar-studio.ts";
+import {
+  generateExpressContentPack,
+  generateMarketingAdvice,
+  generateStoryArcProject,
+} from "./services/marketing-studio.ts";
+import {
+  buildScene3DProject,
+  compileScultaPipeToGlb,
+  generateScultaRecipe,
+} from "./services/studio-3d.ts";
 import { runBrandOnboardingTurn, type OnboardingMessage } from "./services/onboarding-agent.ts";
 import { RenderRunner } from "./services/render-runner.ts";
 import {
@@ -31,13 +47,18 @@ import { slugifyName, WorkspaceStore } from "./storage/workspace-store.ts";
 const MAX_JSON_BYTES = 2 * 1024 * 1024; // 2 MB
 const MAX_UPLOAD_BYTES = 120 * 1024 * 1024; // 120 MB for local video clips
 
-const ALLOWED_UPLOAD_EXTENSIONS: Record<"videos" | "photos" | "music", Set<string>> = {
+const ALLOWED_UPLOAD_EXTENSIONS: Record<
+  "videos" | "photos" | "music" | "models" | "avatars",
+  Set<string>
+> = {
   videos: new Set([".mp4", ".mov", ".webm", ".m4v"]),
   photos: new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]),
   music: new Set([".mp3", ".wav", ".m4a", ".aac", ".ogg"]),
+  models: new Set([".glb"]),
+  avatars: new Set([".jpg", ".jpeg", ".png", ".webp"]),
 };
 
-// Strictly safe media & caption MIME map for /workspace-files/ (never .html, .svg, or .js)
+// Strictly safe media, 3D binary, & caption MIME map for /workspace-files/ (never .html, .svg, or .js)
 const SAFE_WORKSPACE_MIME_TYPES: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -53,6 +74,7 @@ const SAFE_WORKSPACE_MIME_TYPES: Record<string, string> = {
   ".m4a": "audio/mp4",
   ".aac": "audio/aac",
   ".ogg": "audio/ogg",
+  ".glb": "model/gltf-binary",
   ".txt": "text/plain; charset=utf-8",
 };
 
@@ -467,8 +489,16 @@ export function createReelForgeServer(options?: {
         const brandId = url.searchParams.get("brandId") || "";
         const brandSlug = url.searchParams.get("brandSlug") || "general";
 
-        if (category !== "videos" && category !== "photos" && category !== "music") {
-          return sendJson(res, 400, { error: "category must be videos, photos, or music" });
+        if (
+          category !== "videos" &&
+          category !== "photos" &&
+          category !== "music" &&
+          category !== "models" &&
+          category !== "avatars"
+        ) {
+          return sendJson(res, 400, {
+            error: "category must be videos, photos, music, models, or avatars",
+          });
         }
 
         const ext = path.extname(filename).toLowerCase();
@@ -489,6 +519,11 @@ export function createReelForgeServer(options?: {
           originalName: filename,
           bytes,
         });
+
+        if (category === "models" || category === "avatars") {
+          sendJson(res, 201, { relativePath: saved.relativePath, publicUrl: saved.publicUrl });
+          return;
+        }
 
         const kindMap = {
           videos: "local_video",
@@ -570,12 +605,21 @@ export function createReelForgeServer(options?: {
       if (pathname === "/api/ai/redesign" && method === "POST") {
         const body = await readJsonBody<{
           brandId?: string;
-          kind?: "reel" | "post";
+          kind?: "reel" | "post" | "story" | "scene3d";
           projectId?: string;
           instruction?: string;
         }>(req);
-        if (!body.brandId || !body.projectId || (body.kind !== "reel" && body.kind !== "post")) {
-          return sendJson(res, 400, { error: "brandId, projectId, and kind (reel|post) are required" });
+        if (
+          !body.brandId ||
+          !body.projectId ||
+          (body.kind !== "reel" &&
+            body.kind !== "post" &&
+            body.kind !== "story" &&
+            body.kind !== "scene3d")
+        ) {
+          return sendJson(res, 400, {
+            error: "brandId, projectId, and kind (reel|post|story|scene3d) are required",
+          });
         }
         const brand = store.getBrand(body.brandId);
         if (!brand) return sendJson(res, 404, { error: "Brand not found" });
@@ -606,6 +650,43 @@ export function createReelForgeServer(options?: {
           return;
         }
 
+        if (body.kind === "story") {
+          const story = store.getStory(body.projectId);
+          if (!story) return sendJson(res, 404, { error: "Story not found" });
+          const artDirection = await designArtDirectionWithAI({
+            brand,
+            topic: story.title,
+            instruction: body.instruction,
+            previousSurface: story.artDirection?.surfaceStyle,
+            allowRealVideo: false,
+            apiKey: process.env.GEMINI_API_KEY,
+            textModel: process.env.GEMINI_TEXT_MODEL,
+          });
+          const updated = store.saveStory({ ...story, artDirection });
+          sendJson(res, 200, { artDirection, story: updated });
+          return;
+        }
+
+        if (body.kind === "scene3d") {
+          const scene = store.getScene3D(body.projectId);
+          if (!scene) return sendJson(res, 404, { error: "3D scene not found" });
+          const artDirection = await designArtDirectionWithAI({
+            brand,
+            topic: scene.title,
+            instruction: body.instruction,
+            previousSurface: scene.renderProps.artDirection?.surfaceStyle,
+            allowRealVideo: false,
+            apiKey: process.env.GEMINI_API_KEY,
+            textModel: process.env.GEMINI_TEXT_MODEL,
+          });
+          const updated = store.saveScene3D({
+            ...scene,
+            renderProps: { ...scene.renderProps, artDirection },
+          });
+          sendJson(res, 200, { artDirection, scene: updated });
+          return;
+        }
+
         const post = store.getPost(body.projectId);
         if (!post) return sendJson(res, 404, { error: "Post not found" });
         const artDirection = await designArtDirectionWithAI({
@@ -628,6 +709,291 @@ export function createReelForgeServer(options?: {
         return;
       }
 
+      // --- Marketing Psychology Advisor & Express Batch Factory ---
+      if (pathname === "/api/marketing/advice" && method === "POST") {
+        const body = await readJsonBody<{
+          brandId?: string;
+          topic?: string;
+          angle?: string;
+        }>(req);
+        if (!body.brandId) return sendJson(res, 400, { error: "brandId is required" });
+        const brand = store.getBrand(body.brandId);
+        if (!brand) return sendJson(res, 404, { error: "Brand not found" });
+        const angleParsed = MarketingAngleSchema.safeParse(body.angle);
+        const advice = await generateMarketingAdvice({
+          brand,
+          topic: body.topic || brand.tagline || brand.name,
+          angle: angleParsed.success ? angleParsed.data : "loss-aversion",
+          apiKey: process.env.GEMINI_API_KEY,
+          textModel: process.env.GEMINI_TEXT_MODEL,
+        });
+        sendJson(res, 200, { advice });
+        return;
+      }
+
+      if (pathname === "/api/factory/pack" && method === "POST") {
+        const body = await readJsonBody<{
+          brandId?: string;
+          topic?: string;
+          angle?: string;
+          avatarId?: string;
+        }>(req);
+        if (!body.brandId) return sendJson(res, 400, { error: "brandId is required" });
+        const brand = store.getBrand(body.brandId);
+        if (!brand) return sendJson(res, 404, { error: "Brand not found" });
+        const angleParsed = MarketingAngleSchema.safeParse(body.angle);
+        const avatar = body.avatarId ? store.getAvatar(body.avatarId) : null;
+
+        const pack = await generateExpressContentPack({
+          brand,
+          topic: body.topic || brand.tagline || brand.name,
+          angle: angleParsed.success ? angleParsed.data : "loss-aversion",
+          avatarImageUrl: avatar?.referenceImageUrl || undefined,
+          apiKey: process.env.GEMINI_API_KEY,
+          textModel: process.env.GEMINI_TEXT_MODEL,
+        });
+        store.saveReel(pack.reel);
+        store.savePost(pack.post);
+        store.saveStory(pack.story);
+        sendJson(res, 201, pack);
+        return;
+      }
+
+      // --- Story Arcs (9:16 Stories) ---
+      if (pathname === "/api/stories" && method === "GET") {
+        const brandId = url.searchParams.get("brandId") || undefined;
+        sendJson(res, 200, { stories: store.listStories(brandId) });
+        return;
+      }
+
+      if (pathname === "/api/stories/generate" && method === "POST") {
+        const body = await readJsonBody<{
+          brandId?: string;
+          topic?: string;
+          angle?: string;
+          avatarId?: string;
+        }>(req);
+        if (!body.brandId) return sendJson(res, 400, { error: "brandId is required" });
+        const brand = store.getBrand(body.brandId);
+        if (!brand) return sendJson(res, 404, { error: "Brand not found" });
+        const angleParsed = MarketingAngleSchema.safeParse(body.angle);
+        const avatar = body.avatarId ? store.getAvatar(body.avatarId) : null;
+
+        const story = await generateStoryArcProject({
+          brand,
+          topic: body.topic || brand.tagline || brand.name,
+          angle: angleParsed.success ? angleParsed.data : "curiosity-gap",
+          avatarImageUrl: avatar?.referenceImageUrl || undefined,
+          apiKey: process.env.GEMINI_API_KEY,
+          textModel: process.env.GEMINI_TEXT_MODEL,
+        });
+        store.saveStory(story);
+        sendJson(res, 201, { story });
+        return;
+      }
+
+      const storyActionMatch = /^\/api\/stories\/([a-zA-Z0-9_-]+)(?:\/(render))?$/.exec(pathname);
+      if (storyActionMatch?.[1]) {
+        const storyId = storyActionMatch[1];
+        const action = storyActionMatch[2];
+        const story = store.getStory(storyId);
+        if (!story) return sendJson(res, 404, { error: "Story not found" });
+
+        if (!action && method === "PUT") {
+          const patch = await readJsonBody<Record<string, unknown>>(req);
+          const updated = store.saveStory(
+            StoryProjectSchema.parse({ ...story, ...patch, id: storyId }),
+          );
+          sendJson(res, 200, { story: updated });
+          return;
+        }
+        if (action === "render" && method === "POST") {
+          const brand = store.getBrand(story.brandId);
+          if (!brand) return sendJson(res, 404, { error: "Brand not found" });
+          const job = renderer.startStoryRender(brand, story);
+          sendJson(res, 202, { job });
+          return;
+        }
+      }
+
+      // --- Lightweight 3D Studio (@remotion/three + optional Sculta .glb) ---
+      if (pathname === "/api/scenes3d" && method === "GET") {
+        const brandId = url.searchParams.get("brandId") || undefined;
+        sendJson(res, 200, { scenes: store.listScenes3D(brandId) });
+        return;
+      }
+
+      if (pathname === "/api/scenes3d/generate" && method === "POST") {
+        const body = await readJsonBody<{
+          brandId?: string;
+          prompt?: string;
+          preset?: string;
+          glbSrc?: string;
+          textureImageSrc?: string;
+          cameraMotion?: "orbit-360" | "hero-sweep" | "float-tilt";
+          lightingMood?: "studio-soft" | "dramatic-rim" | "warm-sunset";
+        }>(req);
+        if (!body.brandId) return sendJson(res, 400, { error: "brandId is required" });
+        const brand = store.getBrand(body.brandId);
+        if (!brand) return sendJson(res, 404, { error: "Brand not found" });
+
+        const recipe = await generateScultaRecipe({
+          brand,
+          prompt: body.prompt || `Empaque 3D de ${brand.name}`,
+          apiKey: process.env.GEMINI_API_KEY,
+          textModel: process.env.GEMINI_TEXT_MODEL,
+        });
+        const presetParsed = Scene3DPresetSchema.safeParse(body.preset);
+        const scene = buildScene3DProject({
+          brand,
+          title: recipe.title,
+          preset: body.glbSrc
+            ? "custom-glb"
+            : presetParsed.success
+              ? presetParsed.data
+              : recipe.recommendedPreset,
+          headline: recipe.headline,
+          sublabel: recipe.sublabel,
+          textureImageSrc: body.textureImageSrc,
+          glbSrc: body.glbSrc,
+          scultaPrompt: body.prompt || "",
+          scultaPipeCode: recipe.scultaPipeCode,
+          cameraMotion: body.cameraMotion,
+          lightingMood: body.lightingMood,
+        });
+        store.saveScene3D(scene);
+        sendJson(res, 201, { scene });
+        return;
+      }
+
+      const scene3dMatch = /^\/api\/scenes3d\/([a-zA-Z0-9_-]+)(?:\/(render|compile-sculta))?$/.exec(
+        pathname,
+      );
+      if (scene3dMatch?.[1]) {
+        const sceneId = scene3dMatch[1];
+        const action = scene3dMatch[2];
+        const scene = store.getScene3D(sceneId);
+        if (!scene) return sendJson(res, 404, { error: "3D scene not found" });
+
+        if (!action && method === "PUT") {
+          const patch = await readJsonBody<Record<string, unknown>>(req);
+          const updated = store.saveScene3D(
+            Scene3DProjectSchema.parse({ ...scene, ...patch, id: sceneId }),
+          );
+          sendJson(res, 200, { scene: updated });
+          return;
+        }
+        if (action === "compile-sculta" && method === "POST") {
+          const body = await readJsonBody<{ scultaPipeCode?: string }>(req);
+          const brand = store.getBrand(scene.brandId);
+          const code = body.scultaPipeCode?.trim() || scene.scultaPipeCode;
+          const safeSlug = slugifyName(brand?.slug || "general");
+          const glbRel = `uploads/${safeSlug}/models/${scene.id}-${Date.now()}.glb`;
+          const glbFullPath = store.resolveSafeFilePath(glbRel);
+          const compiled = await compileScultaPipeToGlb({
+            scultaPipeCode: code,
+            tempDir: path.join(store.uploadsDir, ".sculta-tmp"),
+            outputGlbPath: glbFullPath,
+          });
+          if (!compiled.ok) {
+            sendJson(res, 400, compiled);
+            return;
+          }
+          const latestScene = store.getScene3D(scene.id) ?? scene;
+          const updated = store.saveScene3D({
+            ...latestScene,
+            scultaPipeCode: code,
+            renderProps: {
+              ...latestScene.renderProps,
+              preset: "custom-glb",
+              glbSrc: `/workspace-files/${glbRel}`,
+            },
+          });
+          sendJson(res, 200, { ok: true, message: compiled.message, scene: updated });
+          return;
+        }
+        if (action === "render" && method === "POST") {
+          const job = renderer.startScene3DRender(scene);
+          sendJson(res, 202, { job });
+          return;
+        }
+      }
+
+      // --- Persistent Brand Avatars (Character Bible) ---
+      if (pathname === "/api/avatars" && method === "GET") {
+        const brandId = url.searchParams.get("brandId") || undefined;
+        sendJson(res, 200, { avatars: store.listAvatars(brandId) });
+        return;
+      }
+
+      if (pathname === "/api/avatars" && method === "POST") {
+        const body = await readJsonBody<Record<string, unknown>>(req);
+        const brandId = typeof body.brandId === "string" ? body.brandId : "";
+        if (!brandId || !store.getBrand(brandId)) {
+          return sendJson(res, 400, { error: "Valid brandId is required" });
+        }
+        const now = new Date().toISOString();
+        const name = typeof body.name === "string" && body.name.trim() ? body.name.trim() : "Presentador";
+        const avatar = store.saveAvatar(
+          BrandAvatarSchema.parse({
+            ...body,
+            id: `avatar-${slugifyName(name)}-${crypto.randomUUID().slice(0, 6)}`,
+            brandId,
+            name,
+            createdAt: now,
+            updatedAt: now,
+          }),
+        );
+        sendJson(res, 201, { avatar });
+        return;
+      }
+
+      const avatarMatch = /^\/api\/avatars\/([a-zA-Z0-9_-]+)(?:\/(generate-image))?$/.exec(pathname);
+      if (avatarMatch?.[1]) {
+        const avatarId = avatarMatch[1];
+        const action = avatarMatch[2];
+        const avatar = store.getAvatar(avatarId);
+        if (!avatar) return sendJson(res, 404, { error: "Avatar not found" });
+
+        if (!action && method === "DELETE") {
+          store.deleteAvatar(avatarId);
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+        if (action === "generate-image" && method === "POST") {
+          const brand = store.getBrand(avatar.brandId);
+          if (!brand) return sendJson(res, 404, { error: "Brand not found" });
+          const safeSlug = slugifyName(brand.slug);
+          const imgRel = `uploads/${safeSlug}/avatars/${avatar.id}-${Date.now()}.png`;
+          const imgFullPath = store.resolveSafeFilePath(imgRel);
+          const result = await generateBrandAvatarImage({
+            brand,
+            name: avatar.name,
+            role: avatar.role,
+            visualPrompt:
+              avatar.visualPrompt ||
+              `Friendly charismatic spokesperson representing ${brand.name}`,
+            outputPath: imgFullPath,
+            apiKey: process.env.GEMINI_API_KEY,
+          });
+          if (!result.ok) {
+            sendJson(res, 400, result);
+            return;
+          }
+          const latestAvatar = store.getAvatar(avatar.id);
+          if (!latestAvatar) {
+            sendJson(res, 404, { error: "Avatar was deleted during image generation." });
+            return;
+          }
+          const updated = store.saveAvatar({
+            ...latestAvatar,
+            referenceImageUrl: `/workspace-files/${imgRel}`,
+          });
+          sendJson(res, 200, { ok: true, message: result.message, avatar: updated });
+          return;
+        }
+      }
+
       // --- Reels CRUD, AI Generation, Voice Synthesis & Rendering ---
       if (pathname === "/api/reels" && method === "GET") {
         const brandId = url.searchParams.get("brandId") || undefined;
@@ -640,6 +1006,8 @@ export function createReelForgeServer(options?: {
           brandId?: string;
           topic?: string;
           backgroundTheme?: string;
+          marketingAngle?: string;
+          avatarId?: string;
         }>(req);
         if (!body.brandId) return sendJson(res, 400, { error: "brandId is required" });
         const brand = store.getBrand(body.brandId);
@@ -648,11 +1016,17 @@ export function createReelForgeServer(options?: {
         const bgParsed = body.backgroundTheme
           ? BackgroundThemeSchema.safeParse(body.backgroundTheme)
           : null;
+        const angleParsed = body.marketingAngle
+          ? MarketingAngleSchema.safeParse(body.marketingAngle)
+          : null;
+        const avatar = body.avatarId ? store.getAvatar(body.avatarId) : null;
 
         const reel = await generateViralReelProject({
           brand,
           topic: body.topic || brand.tagline || brand.name,
           backgroundTheme: bgParsed?.success ? bgParsed.data : undefined,
+          marketingAngle: angleParsed?.success ? angleParsed.data : undefined,
+          avatarImageUrl: avatar?.referenceImageUrl || undefined,
           apiKey: process.env.GEMINI_API_KEY,
           textModel: process.env.GEMINI_TEXT_MODEL,
         });
@@ -775,6 +1149,7 @@ export function createReelForgeServer(options?: {
           format?: string;
           slideCount?: number;
           backgroundTheme?: string;
+          marketingAngle?: string;
         }>(req);
         if (!body.brandId) return sendJson(res, 400, { error: "brandId is required" });
         const brand = store.getBrand(body.brandId);
@@ -784,6 +1159,9 @@ export function createReelForgeServer(options?: {
         const bg = body.backgroundTheme
           ? BackgroundThemeSchema.safeParse(body.backgroundTheme)
           : null;
+        const angleParsed = body.marketingAngle
+          ? MarketingAngleSchema.safeParse(body.marketingAngle)
+          : null;
 
         const post = await generatePostFromResource({
           brand,
@@ -791,6 +1169,7 @@ export function createReelForgeServer(options?: {
           format: fmt.success ? fmt.data : "4:5",
           slideCount: body.slideCount ?? 4,
           backgroundTheme: bg?.success ? bg.data : undefined,
+          marketingAngle: angleParsed?.success ? angleParsed.data : undefined,
           apiKey: process.env.GEMINI_API_KEY,
           textModel: process.env.GEMINI_TEXT_MODEL,
         });

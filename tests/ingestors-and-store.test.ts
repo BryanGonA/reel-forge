@@ -6,11 +6,16 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createReelForgeServer } from "../src/server/index.ts";
+import { sanitizeScultaPipeCode } from "../src/server/services/studio-3d.ts";
 import {
   contrastRatio,
   deriveBrandArtDirection,
   ensureReadableArtDirection,
 } from "../src/shared/art-direction.ts";
+import {
+  buildMarketingPromptBlock,
+  MARKETING_ANGLE_LIST,
+} from "../src/shared/marketing-frameworks.ts";
 import {
   convertReelToPostProject,
   generatePostFromResource,
@@ -336,6 +341,81 @@ describe("Local HTTP Server API smoke & security checks", () => {
       expect(redesignRes.status).toBe(200);
       const redesigned = (await redesignRes.json()) as { artDirection: { styleName: string } };
       expect(redesigned.artDirection.styleName.length).toBeGreaterThan(2);
+
+      // 5c. ReelForge 2.0: Marketing Psychology, Express Factory Pack, Stories, 3D Studio + .glb, Avatars
+      expect(MARKETING_ANGLE_LIST.length).toBe(6);
+      expect(buildMarketingPromptBlock("loss-aversion")).toContain("Loss Aversion");
+      expect(() => sanitizeScultaPipeCode("")).toThrow();
+      expect(() => sanitizeScultaPipeCode("a".repeat(20_000))).toThrow();
+
+      const packRes = await fetch(`${base}/api/factory/pack`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
+        body: JSON.stringify({
+          brandId,
+          topic: "Empaques premium",
+          angle: "loss-aversion",
+        }),
+      });
+      expect(packRes.status).toBe(201);
+      const pack = (await packRes.json()) as {
+        reel: { id: string };
+        post: { id: string };
+        story: { id: string; frames: unknown[] };
+        advice: { whyItWorks: string };
+      };
+      expect(pack.story.frames.length).toBeGreaterThanOrEqual(3);
+      expect(pack.advice.whyItWorks.length).toBeGreaterThan(10);
+
+      const scene3dRes = await fetch(`${base}/api/scenes3d/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
+        body: JSON.stringify({
+          brandId,
+          prompt: "Botella 3D con etiqueta",
+          preset: "bottle-label",
+        }),
+      });
+      expect(scene3dRes.status).toBe(201);
+      const scene3d = (await scene3dRes.json()) as {
+        scene: { id: string; scultaPipeCode: string };
+      };
+      expect(scene3d.scene.scultaPipeCode).toContain("cylinder");
+
+      // Upload .glb binary model and verify model/gltf-binary + sandbox CSP
+      const glbUpload = await fetch(
+        `${base}/api/ingest/upload?category=models&filename=bottle.glb&brandSlug=demo`,
+        {
+          method: "POST",
+          headers: { "X-ReelForge-Client": "1" },
+          body: Buffer.from("glTF", "ascii"),
+        },
+      );
+      expect(glbUpload.status).toBe(201);
+      const glbData = (await glbUpload.json()) as { publicUrl: string };
+      const glbServed = await fetch(`${base}${glbData.publicUrl}`);
+      expect(glbServed.status).toBe(200);
+      expect(glbServed.headers.get("content-type")).toBe("model/gltf-binary");
+      expect(glbServed.headers.get("content-security-policy")).toContain("sandbox");
+
+      // Create & delete Persistent Avatar
+      const avRes = await fetch(`${base}/api/avatars`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
+        body: JSON.stringify({
+          brandId,
+          name: "Sofi",
+          role: "Host",
+          visualPrompt: "Ilustración editorial vibrante",
+        }),
+      });
+      expect(avRes.status).toBe(201);
+      const av = (await avRes.json()) as { avatar: { id: string } };
+      const delAv = await fetch(`${base}/api/avatars/${av.avatar.id}`, {
+        method: "DELETE",
+        headers: { "X-ReelForge-Client": "1" },
+      });
+      expect(delAv.status).toBe(200);
 
       // 6. Reject dangerous upload extension (.html); allow .gif and serve with sandbox CSP + image/gif
       const badUpload = await fetch(

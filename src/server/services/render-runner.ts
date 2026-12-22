@@ -2,12 +2,20 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, renderStill, selectComposition } from "@remotion/renderer";
-import type { BrandProfile, PostProject, PostStillProps, ReelProject } from "../../shared/types.ts";
+import type {
+  BrandProfile,
+  PostProject,
+  PostStillProps,
+  ReelProject,
+  Scene3DProject,
+  StoryProject,
+  StoryStillProps,
+} from "../../shared/types.ts";
 import type { WorkspaceStore } from "../storage/workspace-store.ts";
 
 export interface RenderJobState {
   id: string;
-  kind: "reel" | "post";
+  kind: "reel" | "post" | "story" | "scene3d";
   projectId: string;
   status: "queued" | "bundling" | "rendering" | "done" | "error";
   progress: number;
@@ -193,6 +201,143 @@ export class RenderRunner {
         job.status = "done";
         job.progress = 100;
         job.outputs = [...pngUrls, `/workspace-files/${captionRel}`];
+      } catch (error) {
+        job.status = "error";
+        job.error = error instanceof Error ? error.message : String(error);
+      }
+    })();
+
+    return job;
+  }
+
+  startStoryRender(brand: BrandProfile, story: StoryProject): RenderJobState {
+    const jobId = `job-${crypto.randomUUID().slice(0, 10)}`;
+    const job: RenderJobState = {
+      id: jobId,
+      kind: "story",
+      projectId: story.id,
+      status: "bundling",
+      progress: 5,
+      outputs: [],
+    };
+    this.jobs.set(jobId, job);
+
+    void (async () => {
+      try {
+        const serveUrl = await this.ensureBundle();
+        job.status = "rendering";
+        const pngUrls: string[] = [];
+
+        for (let i = 0; i < story.frames.length; i++) {
+          const frame = story.frames[i]!;
+          const inputProps: StoryStillProps = {
+            id: story.id,
+            brandName: brand.name,
+            handle: brand.instagramHandle || brand.name,
+            storeUrl: brand.websiteUrl.replace(/^https?:\/\//, ""),
+            artDirection: story.artDirection,
+            accentColor: story.artDirection?.accentColor || brand.accentColor,
+            highlightColor: story.artDirection?.highlightColor || brand.highlightColor,
+            frameIndex: i,
+            totalFrames: story.frames.length,
+            assetBaseUrl: this.apiBaseUrl,
+            frame,
+          };
+
+          const composition = await selectComposition({
+            serveUrl,
+            id: "StoryArcStill",
+            inputProps,
+            chromeMode: "chrome-for-testing",
+          });
+
+          const pngRel = `renders/${story.id}-frame-${i + 1}.png`;
+          const pngPath = this.store.resolveSafeFilePath(pngRel);
+
+          await renderStill({
+            composition,
+            serveUrl,
+            output: pngPath,
+            imageFormat: "png",
+            inputProps,
+            chromeMode: "chrome-for-testing",
+          });
+
+          pngUrls.push(`/workspace-files/${pngRel}`);
+          job.progress = Math.round(((i + 1) / story.frames.length) * 95);
+        }
+
+        const latestStory = this.store.getStory(story.id) ?? story;
+        this.store.saveStory({ ...latestStory, renderedPngs: pngUrls });
+
+        job.status = "done";
+        job.progress = 100;
+        job.outputs = pngUrls;
+      } catch (error) {
+        job.status = "error";
+        job.error = error instanceof Error ? error.message : String(error);
+      }
+    })();
+
+    return job;
+  }
+
+  startScene3DRender(scene: Scene3DProject): RenderJobState {
+    const jobId = `job-${crypto.randomUUID().slice(0, 10)}`;
+    const job: RenderJobState = {
+      id: jobId,
+      kind: "scene3d",
+      projectId: scene.id,
+      status: "bundling",
+      progress: 5,
+      outputs: [],
+    };
+    this.jobs.set(jobId, job);
+
+    void (async () => {
+      try {
+        const serveUrl = await this.ensureBundle();
+        job.status = "rendering";
+        job.progress = 12;
+
+        const inputProps = {
+          ...scene.renderProps,
+          assetBaseUrl: this.apiBaseUrl,
+        };
+
+        const composition = await selectComposition({
+          serveUrl,
+          id: "Scene3DVideo",
+          inputProps,
+          chromeMode: "chrome-for-testing",
+          chromiumOptions: { gl: "angle" },
+        });
+
+        const mp4Rel = `renders/${scene.id}.mp4`;
+        const mp4Path = this.store.resolveSafeFilePath(mp4Rel);
+
+        await renderMedia({
+          composition,
+          serveUrl,
+          codec: "h264",
+          outputLocation: mp4Path,
+          inputProps,
+          chromeMode: "chrome-for-testing",
+          chromiumOptions: { gl: "angle" },
+          onProgress: ({ progress }) => {
+            job.progress = Math.min(98, Math.max(15, Math.round(15 + progress * 83)));
+          },
+        });
+
+        const latestScene = this.store.getScene3D(scene.id) ?? scene;
+        this.store.saveScene3D({
+          ...latestScene,
+          lastRenderedMp4: `/workspace-files/${mp4Rel}`,
+        });
+
+        job.status = "done";
+        job.progress = 100;
+        job.outputs = [`/workspace-files/${mp4Rel}`];
       } catch (error) {
         job.status = "error";
         job.error = error instanceof Error ? error.message : String(error);

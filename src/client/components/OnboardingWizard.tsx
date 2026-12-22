@@ -175,7 +175,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           category,
           brandSlug: brandName || "nueva-marca",
         });
-        setIngestedSources((prev) => [source, ...prev]);
+        if (source) setIngestedSources((prev) => [source, ...prev]);
       }
       setNotice(`${files.length} archivo(s) cargado(s) en ${category}.`);
     } catch (e) {
