@@ -1,11 +1,63 @@
 @import "tailwindcss";
 
+:root {
+  --rf-ground: #F5F2EC;
+  --rf-stage: #EAE5DC;
+  --rf-surface: #FFFFFF;
+  --rf-surface-subtle: #F9F7F3;
+  --rf-ink: #16131C;
+  --rf-muted: #5C5468;
+  --rf-border: rgba(22, 19, 28, 0.11);
+  --rf-border-strong: rgba(22, 19, 28, 0.22);
+  --rf-accent: #D92D4F;
+  --rf-accent-hover: #BF2242;
+  --rf-accent-soft: #FCEEF1;
+}
+
 @layer base {
+  html {
+    background-color: var(--rf-ground);
+    color: var(--rf-ink);
+    color-scheme: light;
+  }
+
   body {
     font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--rf-ground);
+    color: var(--rf-ink);
+    caret-color: var(--rf-accent);
   }
 
   h1, h2, h3, .font-display {
-    font-family: "Fredoka", "Plus Jakarta Sans", sans-serif;
+    font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+    letter-spacing: -0.025em;
   }
+
+  ::selection {
+    background-color: #FBD3DC;
+    color: #16131C;
+  }
+
+  button, input, textarea, select, a {
+    transition:
+      background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 160ms ease;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--rf-accent);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(22, 19, 28, 0.2) transparent;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

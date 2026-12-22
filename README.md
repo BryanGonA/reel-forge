@@ -7,11 +7,8 @@ Local-first, multi-brand AI Studio for creating **retention-engineered Instagram
 - **1-Click Setup & Extras Manager (Step 1):** Connect and test your `GEMINI_API_KEY` (stored locally in `.env` with `0600` permissions), bootstrap Remotion's `chrome-for-testing` rendering browser in one click, and optionally install/connect local **VoiceStudio** (macOS Apple Silicon) or **Monid** API.
 - **Multi-Source Brand Ingestion (Step 2):** Feed any brand using a **Website URL** (extracts Open Graph + JSON-LD Product title, price, and images), **Local Media Uploads** (videos, photos, background music), **TikTok URLs** (via oEmbed), **Instagram references**, or all of them combined.
 - **AI-Guided Brand Discovery Wizard (Step 3):** An adaptive Gemini conversation (`gemini-4-hydrogen`) interviews you about your brand, audience, tone, and guardrails, then saves your Brand DNA and proposes your first Reel & Post ideas.
-- **4 Clean Dynamic Background Themes:**
-  - `studio-paper` — Editorial warm paper canvas with subtle micro-grid and crisp studio shadows
-  - `color-blocks` — Kinetic editorial color-blocking synced to every beat
-  - `sunlit-mesh` — Bright warm gradient mesh with clean high-contrast typography
-  - `real-video` — Full-bleed user-uploaded B-roll video with clean readable scrim
+- **Intelligent AI Art Direction (No Rigid Background Presets):** Instead of limiting you to 4 static backgrounds, the AI Creative Director automatically synthesizes a custom visual identity per brand and per piece—choosing surface mood (`atelier-canvas`, `kinetic-editorial`, `radiant-mesh`, `luxury-dark`, `soft-split`, or `real-video`), WCAG-verified color palette, frame treatment, and dynamic Google Fonts typography (`Fredoka`, `Fraunces`, `Bricolage Grotesque`, `Syne`)—with natural-language **Rediseñar** iteration anytime.
+- **API-Powered Content Enhancers (`Mejorar con IA`):** Use your connected Gemini API right inside the Studio to sharpen raw ideas/briefs, rewrite Reel scripts for retention & seamless loops, optimize SEO captions with niche hashtags, and tighten Carousel slide copy—with fast multi-model failover (`gemini-4-hydrogen` → `gemini-4-helium` → `gemini-3.8-flash` → `gemini-3.6-flash`).
 - **Expressive Narration + Synced Captions:** Uses **`gemini-3.8-flash-tts`** (`speech_metadata.style` + `<short pause>` / `<gasp>` tags) or local **VoiceStudio**, paired with **`gemini-transcribe-1`** millisecond word timestamps inside the strict `9:16` universal safe zone.
 - **Reels → Posts & Carousels in 1 Click:** Convert any Reel into a multi-slide `4:5` or `1:1` Carousel or single Post PNG pack, or generate standalone Posts directly from your brand resources.
 

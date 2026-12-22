@@ -1,6 +1,6 @@
-import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import type { BackgroundTheme, SourceItem } from "../../shared/types.ts";
+import { callGeminiStructuredJson } from "./gemini-client.ts";
 
 export interface OnboardingMessage {
   role: "user" | "assistant";
@@ -166,66 +166,61 @@ export async function runBrandOnboardingTurn(
           .map((m) => `${m.role === "user" ? "Usuario" : "Asistente"}: ${m.content}`)
           .join("\n");
 
-  try {
-    const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 30_000 } });
-    const interaction = await ai.interactions.create({
-      model: input.textModel?.trim() || "gemini-4-hydrogen",
-      system_instruction: systemPrompt,
-      input: transcript,
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: {
+  const aiRes = await callGeminiStructuredJson({
+    apiKey,
+    preferredModel: input.textModel,
+    systemInstruction: systemPrompt,
+    input: transcript,
+    schema: {
+      type: "object",
+      properties: {
+        assistantMessage: { type: "string" },
+        readyToFinish: { type: "boolean" },
+        suggestedProfile: {
           type: "object",
           properties: {
-            assistantMessage: { type: "string" },
-            readyToFinish: { type: "boolean" },
-            suggestedProfile: {
-              type: "object",
-              properties: {
-                name: { type: "string" },
-                tagline: { type: "string" },
-                niche: { type: "string" },
-                audience: { type: "string" },
-                tone: { type: "string" },
-                guardrails: { type: "string" },
-                freeShippingNote: { type: "string" },
-                instagramHandle: { type: "string" },
-                tiktokHandle: { type: "string" },
-                whatsappNumber: { type: "string" },
-                accentColor: { type: "string" },
-                highlightColor: { type: "string" },
-                defaultBackground: {
-                  type: "string",
-                  enum: ["studio-paper", "color-blocks", "sunlit-mesh", "real-video"],
-                },
-              },
-            },
-            initialIdeas: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: {
-                  title: { type: "string" },
-                  hook: { type: "string" },
-                  format: { type: "string", enum: ["reel", "carousel", "post"] },
-                },
-                required: ["title", "hook", "format"],
-              },
+            name: { type: "string" },
+            tagline: { type: "string" },
+            niche: { type: "string" },
+            audience: { type: "string" },
+            tone: { type: "string" },
+            guardrails: { type: "string" },
+            freeShippingNote: { type: "string" },
+            instagramHandle: { type: "string" },
+            tiktokHandle: { type: "string" },
+            whatsappNumber: { type: "string" },
+            accentColor: { type: "string" },
+            highlightColor: { type: "string" },
+            defaultBackground: {
+              type: "string",
+              enum: ["studio-paper", "color-blocks", "sunlit-mesh", "real-video"],
             },
           },
-          required: ["assistantMessage", "readyToFinish"],
+        },
+        initialIdeas: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              hook: { type: "string" },
+              format: { type: "string", enum: ["reel", "carousel", "post"] },
+            },
+            required: ["title", "hook", "format"],
+          },
         },
       },
-      store: false,
-    });
+      required: ["assistantMessage", "readyToFinish"],
+    },
+    timeoutMs: 14_000,
+  });
 
-    const rawText = interaction.output_text?.trim();
-    if (!rawText) {
-      return fallbackInterview(input);
+  if (aiRes.text) {
+    try {
+      return OnboardingReplySchema.parse(JSON.parse(aiRes.text));
+    } catch {
+      // Fall through cleanly
     }
-    return OnboardingReplySchema.parse(JSON.parse(rawText));
-  } catch {
-    return fallbackInterview(input);
   }
+  return fallbackInterview(input);
 }

@@ -1,4 +1,5 @@
 import type {
+  ArtDirection,
   BackgroundTheme,
   BrandProfile,
   PostFormat,
@@ -194,6 +195,36 @@ export const api = {
     apiJson<{ job: RenderJob }>(`/api/posts/${encodeURIComponent(postId)}/render`, {
       method: "POST",
     }),
+
+  enhanceContent: (payload: {
+    brandId: string;
+    mode: "prompt" | "script" | "caption" | "slide";
+    inputText: string;
+    slideContext?: { eyebrow: string; headline: string; body: string; role: string };
+  }) =>
+    apiJson<{
+      improvedText: string;
+      notes: string;
+      usedAi: boolean;
+      slideFields?: { eyebrow: string; headline: string; body: string };
+    }>("/api/ai/enhance", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  redesignArtDirection: (payload: {
+    brandId: string;
+    kind: "reel" | "post";
+    projectId: string;
+    instruction?: string;
+  }) =>
+    apiJson<{ artDirection: ArtDirection; reel?: ReelProject; post?: PostProject }>(
+      "/api/ai/redesign",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
 
   getJob: (jobId: string) =>
     apiJson<{ job: RenderJob }>(`/api/jobs/${encodeURIComponent(jobId)}`),

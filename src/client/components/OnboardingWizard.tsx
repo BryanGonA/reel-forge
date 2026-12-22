@@ -268,22 +268,22 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] px-4 py-8">
+    <div className="min-h-[100dvh] bg-[var(--rf-ground)] px-4 py-10">
       <div className="mx-auto max-w-4xl">
-        {/* Header */}
-        <div className="mb-6 flex items-center justify-between">
+        {/* Header — Impeccable craft: no noisy eyebrow kicker above H1 */}
+        <div className="mb-8 flex items-center justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFE600] px-3 py-1 text-xs font-extrabold tracking-wide text-[#18141F] border-2 border-[#18141F]">
-              <Sparkles className="h-3.5 w-3.5" /> REELFORGE WIZARD
-            </span>
-            <h1 className="mt-2 text-3xl font-bold text-[#18141F]">
-              Configura tu estudio y enséñale tu marca a la IA
+            <h1 className="font-display text-3xl font-bold text-[var(--rf-ink)]">
+              Configura tu estudio y tu marca
             </h1>
+            <p className="mt-1 text-sm text-[var(--rf-muted)]">
+              Conecta tu API una sola vez y la IA adaptará guiones, diseño visual y captions a tu negocio.
+            </p>
           </div>
           {onCancel ? (
             <button
               onClick={onCancel}
-              className="rounded-xl border border-[#18141F]/15 bg-white px-4 py-2 text-sm font-semibold hover:bg-[#F3EFE8]"
+              className="rounded-full border border-[var(--rf-border-strong)] bg-[var(--rf-surface)] px-4 py-2 text-xs font-semibold text-[var(--rf-ink)] hover:bg-[var(--rf-surface-subtle)]"
             >
               Volver al estudio
             </button>
@@ -293,22 +293,22 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         {/* Stepper */}
         <div className="mb-6 grid grid-cols-3 gap-3">
           {[
-            { n: 1 as const, label: "1. API y Extras (1 clic)", icon: KeyRound },
+            { n: 1 as const, label: "1. API y motor local", icon: KeyRound },
             { n: 2 as const, label: "2. Fuentes de tu marca", icon: Globe },
-            { n: 3 as const, label: "3. Entrevista IA (Brand DNA)", icon: MessageSquareText },
+            { n: 3 as const, label: "3. Entrevista IA", icon: MessageSquareText },
           ].map(({ n, label, icon: Icon }) => (
             <button
               key={n}
               onClick={() => (n < step ? setStep(n) : undefined)}
-              className={`flex items-center gap-2 rounded-2xl border-2 px-4 py-3 text-left text-sm font-bold transition ${
+              className={`flex items-center gap-2 rounded-[12px] border px-4 py-3 text-left text-xs font-semibold ${
                 step === n
-                  ? "border-[#18141F] bg-[#18141F] text-white"
+                  ? "border-[var(--rf-ink)] bg-[var(--rf-ink)] text-white"
                   : step > n
-                    ? "border-emerald-500 bg-emerald-50 text-emerald-900"
-                    : "border-[#18141F]/10 bg-white text-[#6B6178]"
+                    ? "border-emerald-600/30 bg-emerald-50 text-emerald-900"
+                    : "border-[var(--rf-border)] bg-[var(--rf-surface)] text-[var(--rf-muted)]"
               }`}
             >
-              <Icon className="h-4 w-4 shrink-0" />
+              <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
               <span>{label}</span>
             </button>
           ))}
@@ -327,7 +327,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
         {/* STEP 1 */}
         {step === 1 ? (
-          <div className="space-y-5 rounded-3xl border-2 border-[#18141F]/10 bg-white p-6 shadow-sm">
+          <div className="space-y-5 rounded-[16px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-6">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="rounded-2xl border border-[#18141F]/10 bg-[#FAF7F2] p-4">
                 <div className="flex items-center justify-between">
@@ -494,9 +494,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               <div className="flex items-end">
                 <button
                   onClick={() => setEnabledSources(["web", "local", "tiktok", "instagram"])}
-                  className="rounded-xl border-2 border-[#18141F] bg-[#FFE600] px-4 py-2.5 text-xs font-extrabold text-[#18141F]"
+                  className="rounded-full border border-[var(--rf-border-strong)] bg-[var(--rf-surface-subtle)] px-4 py-2.5 text-xs font-semibold text-[var(--rf-ink)] hover:border-[var(--rf-ink)]"
                 >
-                  Seleccionar TODAS las fuentes
+                  Seleccionar todas las fuentes
                 </button>
               </div>
             </div>

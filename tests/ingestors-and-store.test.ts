@@ -7,6 +7,11 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createReelForgeServer } from "../src/server/index.ts";
 import {
+  contrastRatio,
+  deriveBrandArtDirection,
+  ensureReadableArtDirection,
+} from "../src/shared/art-direction.ts";
+import {
   convertReelToPostProject,
   generatePostFromResource,
 } from "../src/server/services/script-writer.ts";
@@ -85,7 +90,7 @@ describe("extractWebPageMetadata", () => {
 });
 
 describe("WorkspaceStore & Post converters", () => {
-  it("seeds example brand, reel, and carousel, and blocks path traversal and root escape", () => {
+  it("seeds example brand, reel, and carousel, and blocks path traversal and root escape", async () => {
     const root = createTempDir("reelforge-store-");
     const store = new WorkspaceStore(root);
     store.seedDefaultExampleIfEmpty();
@@ -127,8 +132,8 @@ describe("WorkspaceStore & Post converters", () => {
     expect(single.slides).toHaveLength(1);
     expect(single.format).toBe("1:1");
 
-    // Generate standalone Post from brand resource
-    const standalone = generatePostFromResource({
+    // Generate standalone Post from brand resource (async with offline fallback)
+    const standalone = await generatePostFromResource({
       brand,
       topic: "3 errores en tus empaques",
       format: "4:5",
@@ -137,6 +142,26 @@ describe("WorkspaceStore & Post converters", () => {
     });
     expect(standalone.slides).toHaveLength(3);
     expect(standalone.backgroundTheme).toBe("studio-paper");
+    expect(standalone.artDirection).toBeDefined();
+    expect(standalone.artDirection!.surfaceStyle).not.toBe("real-video");
+
+    // Art Direction WCAG readability & niche differentiation
+    const fixedLowContrast = ensureReadableArtDirection({
+      canvasBg: "#FFF8F0",
+      inkColor: "#FFFFFF", // bad low-contrast white on cream
+    });
+    expect(contrastRatio(fixedLowContrast.canvasBg, fixedLowContrast.inkColor)).toBeGreaterThanOrEqual(4.5);
+
+    const luxuryArt = deriveBrandArtDirection({
+      name: "Atelier Café",
+      niche: "Café gourmet editorial de lujo",
+      tone: "Elegante y sereno",
+      accentColor: "#C08457",
+      highlightColor: "#E5C185",
+      sources: [],
+    });
+    expect(luxuryArt.surfaceStyle).toBe("luxury-dark");
+    expect(luxuryArt.fontMood).toBe("editorial");
   });
 });
 
@@ -283,6 +308,34 @@ describe("Local HTTP Server API smoke & security checks", () => {
       const converted = (await convertRes.json()) as { post: { format: string; slides: unknown[] } };
       expect(converted.post.format).toBe("1:1");
       expect(converted.post.slides).toHaveLength(1);
+
+      // 5b. AI Enhance & AI Redesign endpoints work cleanly (and enforce CSRF)
+      const enhanceRes = await fetch(`${base}/api/ai/enhance`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
+        body: JSON.stringify({
+          brandId,
+          mode: "prompt",
+          inputText: "etiquetas personalizadas",
+        }),
+      });
+      expect(enhanceRes.status).toBe(200);
+      const enhanced = (await enhanceRes.json()) as { improvedText: string };
+      expect(enhanced.improvedText.length).toBeGreaterThan(10);
+
+      const redesignRes = await fetch(`${base}/api/ai/redesign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
+        body: JSON.stringify({
+          brandId,
+          kind: "reel",
+          projectId: reelId,
+          instruction: "estilo editorial nocturno elegante",
+        }),
+      });
+      expect(redesignRes.status).toBe(200);
+      const redesigned = (await redesignRes.json()) as { artDirection: { styleName: string } };
+      expect(redesigned.artDirection.styleName.length).toBeGreaterThan(2);
 
       // 6. Reject dangerous upload extension (.html); allow .gif and serve with sandbox CSP + image/gif
       const badUpload = await fetch(

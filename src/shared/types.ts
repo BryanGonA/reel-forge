@@ -8,6 +8,49 @@ export const BackgroundThemeSchema = z.enum([
 ]);
 export type BackgroundTheme = z.infer<typeof BackgroundThemeSchema>;
 
+export const ArtDirectionSurfaceSchema = z.enum([
+  "atelier-canvas",
+  "kinetic-editorial",
+  "radiant-mesh",
+  "luxury-dark",
+  "soft-split",
+  "real-video",
+]);
+export type ArtDirectionSurface = z.infer<typeof ArtDirectionSurfaceSchema>;
+
+export const ArtDirectionFontMoodSchema = z.enum([
+  "playful",
+  "editorial",
+  "modern",
+  "bold",
+]);
+export type ArtDirectionFontMood = z.infer<typeof ArtDirectionFontMoodSchema>;
+
+export const ArtDirectionFrameStyleSchema = z.enum([
+  "clean-shadow",
+  "hairline",
+  "editorial-border",
+  "floating-glass",
+]);
+export type ArtDirectionFrameStyle = z.infer<typeof ArtDirectionFrameStyleSchema>;
+
+export const ArtDirectionSchema = z.object({
+  styleName: z.string().min(1).default("Atelier Editorial"),
+  rationale: z.string().default(""),
+  surfaceStyle: ArtDirectionSurfaceSchema.default("atelier-canvas"),
+  canvasBg: z.string().default("#F8F5EF"),
+  secondaryBg: z.string().default("#EFE8DC"),
+  inkColor: z.string().default("#16131D"),
+  mutedInkColor: z.string().default("#574E63"),
+  accentColor: z.string().default("#E63956"),
+  highlightColor: z.string().default("#F5C451"),
+  cardBg: z.string().default("#FFFFFF"),
+  fontMood: ArtDirectionFontMoodSchema.default("modern"),
+  cornerRadius: z.number().min(8).max(48).default(28),
+  frameStyle: ArtDirectionFrameStyleSchema.default("clean-shadow"),
+});
+export type ArtDirection = z.infer<typeof ArtDirectionSchema>;
+
 export const SourceKindSchema = z.enum([
   "web",
   "tiktok",
@@ -49,6 +92,7 @@ export const BrandProfileSchema = z.object({
   accentColor: z.string().default("#FF3B6B"),
   highlightColor: z.string().default("#FFE600"),
   defaultBackground: BackgroundThemeSchema.default("studio-paper"),
+  artDirection: ArtDirectionSchema.optional(),
   defaultVoiceProvider: z.enum(["gemini", "voicestudio"]).default("gemini"),
   defaultVoiceName: z.string().default("Zephyr"),
   voiceLanguage: z.string().default("es-CO"),
@@ -127,6 +171,7 @@ export const ReelRenderPropsSchema = z.object({
   fps: z.number().int().min(24).max(60).default(30),
   durationSeconds: z.number().min(6).max(45).default(14),
   backgroundTheme: BackgroundThemeSchema.default("studio-paper"),
+  artDirection: ArtDirectionSchema.optional(),
   backgroundVideoSrc: z.string().optional(),
   accentColor: z.string().default("#FF3B6B"),
   highlightColor: z.string().default("#FFE600"),
@@ -182,6 +227,7 @@ export const PostStillPropsSchema = z.object({
   storeUrl: z.string().default(""),
   format: PostFormatSchema.default("4:5"),
   backgroundTheme: BackgroundThemeSchema.default("studio-paper"),
+  artDirection: ArtDirectionSchema.optional(),
   accentColor: z.string().default("#FF3B6B"),
   highlightColor: z.string().default("#FFE600"),
   slideIndex: z.number().int().nonnegative().default(0),
@@ -198,6 +244,7 @@ export const PostProjectSchema = z.object({
   title: z.string().min(1),
   format: PostFormatSchema.default("4:5"),
   backgroundTheme: BackgroundThemeSchema.default("studio-paper"),
+  artDirection: ArtDirectionSchema.optional(),
   accentColor: z.string().default("#FF3B6B"),
   highlightColor: z.string().default("#FFE600"),
   caption: z.string().default(""),

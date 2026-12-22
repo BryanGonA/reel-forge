@@ -9,6 +9,12 @@ import {
   PostProjectSchema,
   ReelProjectSchema,
 } from "../shared/types.ts";
+import { mapSurfaceToLegacyTheme } from "../shared/art-direction.ts";
+import {
+  designArtDirectionWithAI,
+  enhanceUserContentWithAI,
+  type EnhanceMode,
+} from "./services/ai-director.ts";
 import { runBrandOnboardingTurn, type OnboardingMessage } from "./services/onboarding-agent.ts";
 import { RenderRunner } from "./services/render-runner.ts";
 import {
@@ -534,6 +540,94 @@ export function createReelForgeServer(options?: {
         return;
       }
 
+      // --- AI Content Enhancer & Creative Art Direction ---
+      if (pathname === "/api/ai/enhance" && method === "POST") {
+        const body = await readJsonBody<{
+          brandId?: string;
+          mode?: EnhanceMode;
+          inputText?: string;
+          slideContext?: { eyebrow: string; headline: string; body: string; role: string };
+        }>(req);
+        if (!body.brandId) return sendJson(res, 400, { error: "brandId is required" });
+        const brand = store.getBrand(body.brandId);
+        if (!brand) return sendJson(res, 404, { error: "Brand not found" });
+
+        const allowedModes = new Set<EnhanceMode>(["prompt", "script", "caption", "slide"]);
+        const mode = body.mode && allowedModes.has(body.mode) ? body.mode : "prompt";
+
+        const result = await enhanceUserContentWithAI({
+          mode,
+          brand,
+          inputText: body.inputText || "",
+          slideContext: body.slideContext,
+          apiKey: process.env.GEMINI_API_KEY,
+          textModel: process.env.GEMINI_TEXT_MODEL,
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === "/api/ai/redesign" && method === "POST") {
+        const body = await readJsonBody<{
+          brandId?: string;
+          kind?: "reel" | "post";
+          projectId?: string;
+          instruction?: string;
+        }>(req);
+        if (!body.brandId || !body.projectId || (body.kind !== "reel" && body.kind !== "post")) {
+          return sendJson(res, 400, { error: "brandId, projectId, and kind (reel|post) are required" });
+        }
+        const brand = store.getBrand(body.brandId);
+        if (!brand) return sendJson(res, 404, { error: "Brand not found" });
+
+        if (body.kind === "reel") {
+          const reel = store.getReel(body.projectId);
+          if (!reel) return sendJson(res, 404, { error: "Reel not found" });
+          const artDirection = await designArtDirectionWithAI({
+            brand,
+            topic: reel.title,
+            instruction: body.instruction,
+            previousSurface: reel.renderProps.artDirection?.surfaceStyle,
+            allowRealVideo: Boolean(reel.renderProps.backgroundVideoSrc),
+            apiKey: process.env.GEMINI_API_KEY,
+            textModel: process.env.GEMINI_TEXT_MODEL,
+          });
+          const updated = store.saveReel({
+            ...reel,
+            renderProps: {
+              ...reel.renderProps,
+              artDirection,
+              backgroundTheme: mapSurfaceToLegacyTheme(artDirection.surfaceStyle),
+              accentColor: artDirection.accentColor,
+              highlightColor: artDirection.highlightColor,
+            },
+          });
+          sendJson(res, 200, { artDirection, reel: updated });
+          return;
+        }
+
+        const post = store.getPost(body.projectId);
+        if (!post) return sendJson(res, 404, { error: "Post not found" });
+        const artDirection = await designArtDirectionWithAI({
+          brand,
+          topic: post.title,
+          instruction: body.instruction,
+          previousSurface: post.artDirection?.surfaceStyle,
+          allowRealVideo: false,
+          apiKey: process.env.GEMINI_API_KEY,
+          textModel: process.env.GEMINI_TEXT_MODEL,
+        });
+        const updated = store.savePost({
+          ...post,
+          artDirection,
+          backgroundTheme: mapSurfaceToLegacyTheme(artDirection.surfaceStyle),
+          accentColor: artDirection.accentColor,
+          highlightColor: artDirection.highlightColor,
+        });
+        sendJson(res, 200, { artDirection, post: updated });
+        return;
+      }
+
       // --- Reels CRUD, AI Generation, Voice Synthesis & Rendering ---
       if (pathname === "/api/reels" && method === "GET") {
         const brandId = url.searchParams.get("brandId") || undefined;
@@ -691,12 +785,14 @@ export function createReelForgeServer(options?: {
           ? BackgroundThemeSchema.safeParse(body.backgroundTheme)
           : null;
 
-        const post = generatePostFromResource({
+        const post = await generatePostFromResource({
           brand,
           topic: body.topic || brand.tagline || brand.name,
           format: fmt.success ? fmt.data : "4:5",
           slideCount: body.slideCount ?? 4,
           backgroundTheme: bg?.success ? bg.data : undefined,
+          apiKey: process.env.GEMINI_API_KEY,
+          textModel: process.env.GEMINI_TEXT_MODEL,
         });
         store.savePost(post);
         sendJson(res, 201, { post });

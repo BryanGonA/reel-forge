@@ -1,38 +1,69 @@
 import React from "react";
 import { AbsoluteFill, Img } from "remotion";
-import { loadFont as loadFredoka } from "@remotion/google-fonts/Fredoka";
-import { loadFont as loadJakarta } from "@remotion/google-fonts/PlusJakartaSans";
 import type { PostStillProps } from "../shared/types.ts";
 import {
   DynamicBackground,
   getBeatPalette,
+  getBodyFontFamily,
+  getDisplayFontFamily,
+  resolveEffectiveArtDirection,
   resolveMediaUrl,
 } from "./backgrounds/DynamicBackground.tsx";
 
-const { fontFamily: displayFont } = loadFredoka("normal", {
-  weights: ["600", "700"],
-  subsets: ["latin"],
-});
-
-const { fontFamily: bodyFont } = loadJakarta("normal", {
-  weights: ["600", "700", "800"],
-  subsets: ["latin"],
-});
+function formatCompactStoreUrl(raw: string): string {
+  if (!raw) return "";
+  const clean = raw.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  if (clean.length <= 36) return clean;
+  try {
+    const u = new URL(`https://${clean}`);
+    const seg = u.pathname.split("/").filter(Boolean)[0];
+    return seg ? `${u.hostname}/${seg}` : u.hostname;
+  } catch {
+    return `${clean.slice(0, 34)}…`;
+  }
+}
 
 export const SocialPostStill: React.FC<PostStillProps> = (props) => {
   const { slide } = props;
   const effectiveTheme =
     props.backgroundTheme === "real-video" ? "studio-paper" : props.backgroundTheme;
-  const palette = getBeatPalette(effectiveTheme, props.slideIndex, props.accentColor);
+  const effectiveDir = resolveEffectiveArtDirection({
+    artDirection: props.artDirection
+      ? {
+          ...props.artDirection,
+          surfaceStyle:
+            props.artDirection.surfaceStyle === "real-video"
+              ? "atelier-canvas"
+              : props.artDirection.surfaceStyle,
+        }
+      : undefined,
+    theme: effectiveTheme,
+    accentColor: props.accentColor,
+    highlightColor: props.highlightColor,
+    hasVideo: false,
+  });
+
+  const palette = getBeatPalette(
+    effectiveTheme,
+    props.slideIndex,
+    props.accentColor,
+    effectiveDir,
+    props.highlightColor,
+    false,
+  );
+  const displayFont = getDisplayFontFamily(effectiveDir.fontMood);
+  const bodyFont = getBodyFontFamily();
   const isSquare = props.format === "1:1";
+  const compactUrl = formatCompactStoreUrl(props.storeUrl);
 
   return (
     <AbsoluteFill>
       <DynamicBackground
         theme={effectiveTheme}
+        artDirection={effectiveDir}
         beatIndex={props.slideIndex}
-        accentColor={props.accentColor}
-        highlightColor={props.highlightColor}
+        accentColor={effectiveDir.accentColor}
+        highlightColor={effectiveDir.highlightColor}
         assetBaseUrl={props.assetBaseUrl}
       />
 
@@ -40,20 +71,21 @@ export const SocialPostStill: React.FC<PostStillProps> = (props) => {
       <div
         style={{
           position: "absolute",
-          top: 48,
-          left: 60,
-          right: 60,
+          top: 56,
+          left: 68,
+          right: 68,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          gap: 20,
         }}
       >
         <span
           style={{
             fontFamily: bodyFont,
-            fontSize: 26,
-            fontWeight: 900,
-            letterSpacing: "0.06em",
+            fontSize: 24,
+            fontWeight: 800,
+            letterSpacing: "0.08em",
             textTransform: "uppercase",
             color: palette.textColor,
           }}
@@ -65,13 +97,13 @@ export const SocialPostStill: React.FC<PostStillProps> = (props) => {
           <span
             style={{
               fontFamily: bodyFont,
-              fontSize: 24,
+              fontSize: 22,
               fontWeight: 800,
-              color: "#171320",
-              backgroundColor: props.highlightColor,
-              padding: "8px 22px",
+              fontVariantNumeric: "tabular-nums",
+              color: palette.badgeText,
+              backgroundColor: palette.badgeBg,
+              padding: "8px 20px",
               borderRadius: 999,
-              border: "4px solid #171320",
             }}
           >
             {props.slideIndex + 1} / {props.totalSlides}
@@ -83,31 +115,28 @@ export const SocialPostStill: React.FC<PostStillProps> = (props) => {
       <div
         style={{
           position: "absolute",
-          top: 126,
-          left: 60,
-          right: 60,
-          bottom: 120,
+          top: 136,
+          left: 68,
+          right: 68,
+          bottom: 128,
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          gap: isSquare ? 22 : 30,
+          gap: isSquare ? 24 : 32,
         }}
       >
         <div
           style={{
             fontFamily: bodyFont,
-            fontSize: 26,
-            fontWeight: 900,
-            letterSpacing: "0.1em",
+            fontSize: 22,
+            fontWeight: 800,
+            letterSpacing: "0.12em",
             textTransform: "uppercase",
-            color: "#171320",
-            backgroundColor: props.highlightColor,
-            padding: "10px 26px",
-            borderRadius: 14,
-            border: "4px solid #171320",
-            boxShadow: "5px 5px 0 #171320",
-            transform: "rotate(-2deg)",
+            color: palette.badgeText,
+            backgroundColor: palette.badgeBg,
+            padding: "10px 24px",
+            borderRadius: 999,
           }}
         >
           {slide.eyebrow}
@@ -119,9 +148,11 @@ export const SocialPostStill: React.FC<PostStillProps> = (props) => {
             fontFamily: displayFont,
             fontSize: isSquare ? 64 : 74,
             fontWeight: 700,
-            lineHeight: 1.05,
+            lineHeight: 1.04,
+            letterSpacing: "-0.025em",
             textAlign: "center",
             color: palette.textColor,
+            maxWidth: 920,
           }}
         >
           {slide.headline}
@@ -131,32 +162,40 @@ export const SocialPostStill: React.FC<PostStillProps> = (props) => {
           <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 22 }}>
             <div
               style={{
-                backgroundColor: "#221C2E",
-                borderRadius: 28,
-                padding: "32px 34px",
-                border: "4px solid rgba(255,255,255,0.2)",
+                backgroundColor: palette.isDark ? "rgba(255,255,255,0.08)" : "#1E1A26",
+                borderRadius: palette.cornerRadius,
+                padding: "32px 36px",
+                border: "1.5px solid rgba(255,255,255,0.14)",
               }}
             >
-              <div style={{ fontFamily: displayFont, fontSize: 44, color: "#FF7B89" }}>
+              <div style={{ fontFamily: displayFont, fontSize: 42, color: "#FF8596" }}>
                 ✕ {slide.badTitle || "Sin identidad"}
               </div>
-              <div style={{ fontFamily: bodyFont, fontSize: 28, color: "#DCD4E4", marginTop: 8 }}>
+              <div style={{ fontFamily: bodyFont, fontSize: 26, color: "#DCD6E6", marginTop: 8 }}>
                 {slide.badSub || "Compites solo por precio"}
               </div>
             </div>
             <div
               style={{
                 backgroundColor: "#FFFFFF",
-                borderRadius: 28,
-                padding: "32px 34px",
-                border: `7px solid ${props.highlightColor}`,
-                boxShadow: "10px 10px 0 rgba(23,19,32,0.18)",
+                borderRadius: palette.cornerRadius,
+                padding: "32px 36px",
+                border: `3px solid ${effectiveDir.accentColor}`,
+                boxShadow: palette.frameShadow,
               }}
             >
-              <div style={{ fontFamily: displayFont, fontSize: 44, color: "#171320" }}>
+              <div style={{ fontFamily: displayFont, fontSize: 42, color: "#15121B" }}>
                 ✓ {slide.goodTitle || "Con tu marca"}
               </div>
-              <div style={{ fontFamily: bodyFont, fontSize: 28, color: props.accentColor, fontWeight: 800, marginTop: 8 }}>
+              <div
+                style={{
+                  fontFamily: bodyFont,
+                  fontSize: 26,
+                  color: effectiveDir.accentColor,
+                  fontWeight: 800,
+                  marginTop: 8,
+                }}
+              >
                 {slide.goodSub || "Se ve premium y fideliza"}
               </div>
             </div>
@@ -167,12 +206,11 @@ export const SocialPostStill: React.FC<PostStillProps> = (props) => {
               position: "relative",
               width: isSquare ? 430 : 560,
               height: isSquare ? 430 : 560,
-              borderRadius: 40,
-              border: `10px solid ${palette.isDark ? "#FFFFFF" : "#171320"}`,
-              backgroundColor: "#FFFFFF",
+              borderRadius: palette.cornerRadius + 8,
+              border: `${palette.frameBorderWidth}px solid ${palette.cardBorder}`,
+              backgroundColor: palette.cardBg,
               overflow: "hidden",
-              boxShadow: "14px 14px 0 rgba(23,19,32,0.16)",
-              transform: "rotate(-1.5deg)",
+              boxShadow: palette.frameShadow,
             }}
           >
             <Img
@@ -186,13 +224,14 @@ export const SocialPostStill: React.FC<PostStillProps> = (props) => {
                   bottom: 20,
                   right: 20,
                   fontFamily: bodyFont,
-                  fontSize: 34,
-                  fontWeight: 900,
+                  fontSize: 32,
+                  fontWeight: 800,
+                  fontVariantNumeric: "tabular-nums",
                   color: "#FFFFFF",
-                  backgroundColor: props.accentColor,
-                  padding: "12px 26px",
-                  borderRadius: 18,
-                  border: "4px solid #FFFFFF",
+                  backgroundColor: effectiveDir.accentColor,
+                  padding: "12px 24px",
+                  borderRadius: 16,
+                  boxShadow: "0 10px 24px rgba(0,0,0,0.22)",
                 }}
               >
                 {slide.priceLabel}
@@ -208,10 +247,10 @@ export const SocialPostStill: React.FC<PostStillProps> = (props) => {
               fontFamily: bodyFont,
               fontSize: isSquare ? 30 : 34,
               fontWeight: 600,
-              lineHeight: 1.32,
+              lineHeight: 1.35,
               textAlign: "center",
               color: palette.mutedTextColor,
-              maxWidth: 860,
+              maxWidth: 840,
             }}
           >
             {slide.body}
@@ -219,24 +258,37 @@ export const SocialPostStill: React.FC<PostStillProps> = (props) => {
         ) : null}
       </div>
 
-      {/* Footer Bar */}
+      {/* Footer Bar — guaranteed clean separation & truncation */}
       <div
         style={{
           position: "absolute",
-          bottom: 44,
-          left: 60,
-          right: 60,
+          bottom: 50,
+          left: 68,
+          right: 68,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          gap: 32,
           fontFamily: bodyFont,
-          fontSize: 24,
-          fontWeight: 800,
+          fontSize: 23,
+          fontWeight: 700,
           color: palette.mutedTextColor,
         }}
       >
-        <span>{props.handle || props.brandName}</span>
-        <span>{props.storeUrl || (props.totalSlides > 1 ? "Desliza →" : "")}</span>
+        <span style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
+          {props.handle || props.brandName}
+        </span>
+        <span
+          style={{
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            textAlign: "right",
+            minWidth: 0,
+          }}
+        >
+          {compactUrl || (props.totalSlides > 1 ? "Desliza →" : "")}
+        </span>
       </div>
     </AbsoluteFill>
   );

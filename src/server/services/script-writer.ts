@@ -1,14 +1,22 @@
-import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import type {
-  BackgroundTheme,
-  BrandProfile,
-  PostFormat,
-  PostProject,
-  PostSlide,
-  ReelBeat,
-  ReelProject,
+import {
+  deriveBrandArtDirection,
+  ensureReadableArtDirection,
+  mapSurfaceToLegacyTheme,
+} from "../../shared/art-direction.ts";
+import {
+  ArtDirectionSchema,
+  type ArtDirection,
+  type BackgroundTheme,
+  type BrandProfile,
+  type PostFormat,
+  type PostProject,
+  type PostSlide,
+  type ReelBeat,
+  type ReelProject,
 } from "../../shared/types.ts";
+import { ART_DIRECTION_JSON_SCHEMA } from "./ai-director.ts";
+import { callGeminiStructuredJson } from "./gemini-client.ts";
 import { buildEstimatedCaptionsFromScript } from "./voice-engine.ts";
 
 const GeneratedScriptSchema = z.object({
@@ -30,6 +38,28 @@ const GeneratedScriptSchema = z.object({
   loopHeadline: z.string(),
   seoCaption: z.string(),
   productionNotes: z.string(),
+  artDirection: ArtDirectionSchema.optional(),
+});
+
+const GeneratedPostSchema = z.object({
+  title: z.string(),
+  caption: z.string(),
+  artDirection: ArtDirectionSchema.optional(),
+  slides: z
+    .array(
+      z.object({
+        role: z.enum(["cover", "versus", "product", "value", "cta"]),
+        eyebrow: z.string(),
+        headline: z.string(),
+        body: z.string(),
+        badTitle: z.string().optional(),
+        badSub: z.string().optional(),
+        goodTitle: z.string().optional(),
+        goodSub: z.string().optional(),
+      }),
+    )
+    .min(1)
+    .max(5),
 });
 
 function pickBrandImages(brand: BrandProfile): string[] {
@@ -55,6 +85,16 @@ function pickLocalMusic(brand: BrandProfile): string | undefined {
   return mus?.localPath ? `/workspace-files/${mus.localPath}` : undefined;
 }
 
+function summarizeBrandSources(brand: BrandProfile): string {
+  return brand.sources
+    .slice(0, 6)
+    .map(
+      (s) =>
+        `- [${s.kind}] ${s.title}${s.priceLabel ? ` (${s.priceLabel})` : ""}: ${s.description ?? ""} ${s.transcriptOrCopy?.slice(0, 260) ?? ""}`,
+    )
+    .join("\n");
+}
+
 export async function generateViralReelProject(params: {
   brand: BrandProfile;
   topic: string;
@@ -67,106 +107,106 @@ export async function generateViralReelProject(params: {
   const images = pickBrandImages(params.brand);
   const firstImg = images[0];
   const secondImg = images[1] ?? images[0];
+  const localVideo = pickLocalVideo(params.brand);
   const primaryProduct = params.brand.sources.find((s) => s.kind === "web" || s.priceLabel);
-  const bgTheme = params.backgroundTheme ?? params.brand.defaultBackground;
+  const fallbackArt = deriveBrandArtDirection(params.brand, Boolean(localVideo));
 
   let draft: z.infer<typeof GeneratedScriptSchema> | null = null;
 
   if (params.apiKey?.trim()) {
-    const sourcesText = params.brand.sources
-      .slice(0, 6)
-      .map(
-        (s) =>
-          `- [${s.kind}] ${s.title}${s.priceLabel ? ` (${s.priceLabel})` : ""}: ${s.description ?? ""} ${s.transcriptOrCopy?.slice(0, 260) ?? ""}`,
-      )
-      .join("\n");
+    const sourcesText = summarizeBrandSources(params.brand);
 
     const systemInstruction = [
-      "You are a viral Instagram Reels & TikTok director applying the `reels-script` and `short-form-video` frameworks.",
-      "Rules:",
-      "- ONE sharp idea per Reel. Never list 4 unrelated catalog items.",
-      "- Write in crisp, energetic neutral Spanish matching the brand tone.",
-      "- Script length: 42 to 55 spoken words (~13–15 seconds total). Include 1 `<short pause>` and 1 `<gasp>` inline vocal tag for `gemini-3.8-flash-tts`.",
+      "You are BOTH an award-winning Creative Director and a viral Instagram Reels & TikTok director applying `reels-script` and `short-form-video` retention mechanics.",
+      "Content Rules:",
+      "- ONE sharp, unforgettable idea per Reel. Never list unrelated catalog items.",
+      "- Write in crisp, natural neutral Spanish matching the brand's exact tone and audience.",
+      "- Script length: 42 to 55 spoken words (~13–15 seconds total). Include 1 `<short pause>` and 1 `<gasp>` vocal cue for `gemini-3.8-flash-tts`.",
       "- Engineer a TRUE SEAMLESS SENTENCE LOOP where the final line feeds straight into the opening hook.",
       "- Include a clear DM-share trigger ('mándaselo a...').",
-      "- On-screen headlines must work 100% ON MUTE and stay short (4–7 words max).",
-      "- Respect brand guardrails strictly; NEVER invent prices or discounts.",
+      "- On-screen headlines must work 100% ON MUTE and stay punchy (4–7 words max).",
+      "- Respect brand guardrails strictly; NEVER invent prices, discounts, or policies.",
       "- SEO caption must put the target keyword in sentence 1 and end with 3–5 niche hashtags.",
+      "Art Direction Rules (`artDirection`):",
+      "- Design a bespoke visual identity tailored specifically to THIS brand's niche, tone, and colors — do NOT reuse generic templates.",
+      "- Choose custom 6-digit hex colors with strong readable contrast (>= 4.5:1 between inkColor and canvasBg).",
+      localVideo
+        ? "- This brand has local video B-roll; you may set surfaceStyle to `real-video` if footage fits the angle."
+        : "- Do NOT pick `real-video` because no local video is uploaded.",
       "- Return ONLY valid JSON matching the schema.",
     ].join("\n");
 
     const prompt = [
       `Brand: ${params.brand.name}`,
+      `Tagline: ${params.brand.tagline}`,
       `Niche: ${params.brand.niche}`,
       `Audience: ${params.brand.audience}`,
       `Tone: ${params.brand.tone}`,
       `Guardrails: ${params.brand.guardrails}`,
       `Offer / Free Shipping: ${params.brand.freeShippingNote}`,
-      `User Topic / Goal: ${params.topic}`,
+      `Brand Colors: accent=${params.brand.accentColor}, highlight=${params.brand.highlightColor}`,
+      `User Topic / Creative Brief: ${params.topic}`,
       `Brand Sources:\n${sourcesText || "(none)"}`,
     ].join("\n");
 
-    try {
-      const ai = new GoogleGenAI({ apiKey: params.apiKey.trim(), httpOptions: { timeout: 35_000 } });
-      const res = await ai.interactions.create({
-        model: params.textModel?.trim() || "gemini-4-hydrogen",
-        system_instruction: systemInstruction,
-        input: prompt,
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema: {
-            type: "object",
-            properties: {
-              title: { type: "string" },
-              script: { type: "string" },
-              voiceStyle: { type: "string" },
-              hookEyebrow: { type: "string" },
-              hookHeadline: { type: "string" },
-              versusEyebrow: { type: "string" },
-              badTitle: { type: "string" },
-              badSub: { type: "string" },
-              goodTitle: { type: "string" },
-              goodSub: { type: "string" },
-              spotlightBadge: { type: "string" },
-              spotlightHeadline: { type: "string" },
-              collageBadge: { type: "string" },
-              collageHeadline: { type: "string" },
-              loopBadge: { type: "string" },
-              loopHeadline: { type: "string" },
-              seoCaption: { type: "string" },
-              productionNotes: { type: "string" },
-            },
-            required: [
-              "title",
-              "script",
-              "voiceStyle",
-              "hookEyebrow",
-              "hookHeadline",
-              "versusEyebrow",
-              "badTitle",
-              "badSub",
-              "goodTitle",
-              "goodSub",
-              "spotlightBadge",
-              "spotlightHeadline",
-              "collageBadge",
-              "collageHeadline",
-              "loopBadge",
-              "loopHeadline",
-              "seoCaption",
-              "productionNotes",
-            ],
-          },
+    const aiRes = await callGeminiStructuredJson({
+      apiKey: params.apiKey.trim(),
+      preferredModel: params.textModel,
+      systemInstruction,
+      input: prompt,
+      schema: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          script: { type: "string" },
+          voiceStyle: { type: "string" },
+          hookEyebrow: { type: "string" },
+          hookHeadline: { type: "string" },
+          versusEyebrow: { type: "string" },
+          badTitle: { type: "string" },
+          badSub: { type: "string" },
+          goodTitle: { type: "string" },
+          goodSub: { type: "string" },
+          spotlightBadge: { type: "string" },
+          spotlightHeadline: { type: "string" },
+          collageBadge: { type: "string" },
+          collageHeadline: { type: "string" },
+          loopBadge: { type: "string" },
+          loopHeadline: { type: "string" },
+          seoCaption: { type: "string" },
+          productionNotes: { type: "string" },
+          artDirection: ART_DIRECTION_JSON_SCHEMA,
         },
-        store: false,
-      });
-
-      if (res.output_text?.trim()) {
-        draft = GeneratedScriptSchema.parse(JSON.parse(res.output_text));
+        required: [
+          "title",
+          "script",
+          "voiceStyle",
+          "hookEyebrow",
+          "hookHeadline",
+          "versusEyebrow",
+          "badTitle",
+          "badSub",
+          "goodTitle",
+          "goodSub",
+          "spotlightBadge",
+          "spotlightHeadline",
+          "collageBadge",
+          "collageHeadline",
+          "loopBadge",
+          "loopHeadline",
+          "seoCaption",
+          "productionNotes",
+          "artDirection",
+        ],
+      },
+      timeoutMs: 16_000,
+    });
+    if (aiRes.text) {
+      try {
+        draft = GeneratedScriptSchema.parse(JSON.parse(aiRes.text));
+      } catch {
+        draft = null;
       }
-    } catch {
-      draft = null;
     }
   }
 
@@ -195,7 +235,14 @@ export async function generateViralReelProject(params: {
     seoCaption: `${params.topic || params.brand.tagline}\n\nDescubre más en ${params.brand.websiteUrl || params.brand.instagramHandle}.\n\n#${params.brand.slug.replace(/-/g, "")} #emprendimiento #marketingdigital`,
     productionNotes:
       "Publicar primero como Trial Reel en Instagram. Agregar audio tendencia instrumental nativo al 10–15% en la app.",
+    artDirection: fallbackArt,
   };
+
+  let artDirection = ensureReadableArtDirection(finalDraft.artDirection, fallbackArt);
+  if (!localVideo && artDirection.surfaceStyle === "real-video") {
+    artDirection = { ...artDirection, surfaceStyle: "atelier-canvas" };
+  }
+  const legacyTheme = params.backgroundTheme ?? mapSurfaceToLegacyTheme(artDirection.surfaceStyle);
 
   const durationSeconds = 14.2;
   const beats: ReelBeat[] = [
@@ -226,7 +273,7 @@ export async function generateViralReelProject(params: {
             priceLabel: primaryProduct?.priceLabel,
             imageSrc: firstImg,
             tiltDeg: -3,
-            zoomTo: 1.15,
+            zoomTo: 1.14,
           },
         ]
       : []),
@@ -270,10 +317,11 @@ export async function generateViralReelProject(params: {
       brandName: params.brand.name,
       fps: 30,
       durationSeconds,
-      backgroundTheme: bgTheme,
-      backgroundVideoSrc: pickLocalVideo(params.brand),
-      accentColor: params.brand.accentColor,
-      highlightColor: params.brand.highlightColor,
+      backgroundTheme: legacyTheme,
+      artDirection,
+      backgroundVideoSrc: localVideo,
+      accentColor: artDirection.accentColor,
+      highlightColor: artDirection.highlightColor,
       musicSrc: pickLocalMusic(params.brand),
       showSafeZone: false,
       captions: buildEstimatedCaptionsFromScript(finalDraft.script, durationSeconds),
@@ -352,6 +400,13 @@ export function convertReelToPostProject(params: {
     });
   }
 
+  const baseArt =
+    params.reel.renderProps.artDirection ?? deriveBrandArtDirection(params.brand, false);
+  const postArt: ArtDirection =
+    baseArt.surfaceStyle === "real-video"
+      ? { ...baseArt, surfaceStyle: "atelier-canvas" }
+      : baseArt;
+
   const theme =
     params.reel.renderProps.backgroundTheme === "real-video"
       ? "studio-paper"
@@ -364,8 +419,9 @@ export function convertReelToPostProject(params: {
     title: `${params.singleSlideOnly ? "Post" : "Carrusel"}: ${params.reel.title}`,
     format: params.format ?? "4:5",
     backgroundTheme: theme,
-    accentColor: params.reel.renderProps.accentColor,
-    highlightColor: params.reel.renderProps.highlightColor,
+    artDirection: postArt,
+    accentColor: postArt.accentColor,
+    highlightColor: postArt.highlightColor,
     caption: params.reel.seoCaption,
     slides,
     renderedPngs: [],
@@ -374,20 +430,133 @@ export function convertReelToPostProject(params: {
   };
 }
 
-export function generatePostFromResource(params: {
+export async function generatePostFromResource(params: {
   brand: BrandProfile;
   topic: string;
   format?: PostFormat;
   slideCount?: number;
   backgroundTheme?: BackgroundTheme;
-}): PostProject {
+  apiKey?: string;
+  textModel?: string;
+}): Promise<PostProject> {
   const now = new Date().toISOString();
   const id = `post-${crypto.randomUUID().slice(0, 8)}`;
   const images = pickBrandImages(params.brand);
   const firstSource = params.brand.sources[0];
   const slideCount = Math.min(Math.max(params.slideCount ?? 4, 1), 4);
-  const rawTheme = params.backgroundTheme ?? params.brand.defaultBackground;
+  const fallbackArt = deriveBrandArtDirection(params.brand, false);
+
+  let aiDraft: z.infer<typeof GeneratedPostSchema> | null = null;
+
+  if (params.apiKey?.trim()) {
+    const sourcesText = summarizeBrandSources(params.brand);
+    const systemInstruction = [
+      "You are an editorial Creative Director and Instagram Carousel strategist.",
+      `Design a ${slideCount}-slide ${params.format ?? "4:5"} Instagram ${slideCount === 1 ? "single post" : "carousel"} tailored specifically to this brand's identity, niche, and audience.`,
+      "Rules:",
+      "- Write in crisp, high-impact neutral Spanish matching the brand tone.",
+      "- Slide headlines must be 4–8 words max (instantly scannable on mobile).",
+      "- Respect brand guardrails strictly; NEVER invent prices or discounts.",
+      "- Choose a bespoke `artDirection` (never `real-video`) matching this brand's aesthetic with >= 4.5:1 text contrast.",
+      "- SEO caption puts the primary keyword in sentence 1, ends with a save/share CTA and 3–5 niche hashtags.",
+      "- Return ONLY valid JSON matching the schema.",
+    ].join("\n");
+
+    const prompt = [
+      `Brand: ${params.brand.name}`,
+      `Tagline: ${params.brand.tagline}`,
+      `Niche: ${params.brand.niche}`,
+      `Audience: ${params.brand.audience}`,
+      `Tone: ${params.brand.tone}`,
+      `Guardrails: ${params.brand.guardrails}`,
+      `Offer / Free Shipping: ${params.brand.freeShippingNote}`,
+      `Brand Colors: accent=${params.brand.accentColor}, highlight=${params.brand.highlightColor}`,
+      `Requested slides: ${slideCount}`,
+      `User Topic / Brief: ${params.topic}`,
+      `Brand Sources:\n${sourcesText || "(none)"}`,
+    ].join("\n");
+
+    const aiRes = await callGeminiStructuredJson({
+      apiKey: params.apiKey.trim(),
+      preferredModel: params.textModel,
+      systemInstruction,
+      input: prompt,
+      schema: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          caption: { type: "string" },
+          artDirection: ART_DIRECTION_JSON_SCHEMA,
+          slides: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                role: { type: "string", enum: ["cover", "versus", "product", "value", "cta"] },
+                eyebrow: { type: "string" },
+                headline: { type: "string" },
+                body: { type: "string" },
+                badTitle: { type: "string" },
+                badSub: { type: "string" },
+                goodTitle: { type: "string" },
+                goodSub: { type: "string" },
+              },
+              required: ["role", "eyebrow", "headline", "body"],
+            },
+          },
+        },
+        required: ["title", "caption", "artDirection", "slides"],
+      },
+      timeoutMs: 16_000,
+    });
+    if (aiRes.text) {
+      try {
+        aiDraft = GeneratedPostSchema.parse(JSON.parse(aiRes.text));
+      } catch {
+        aiDraft = null;
+      }
+    }
+  }
+
+  let artDirection = ensureReadableArtDirection(aiDraft?.artDirection, fallbackArt);
+  if (artDirection.surfaceStyle === "real-video") {
+    artDirection = { ...artDirection, surfaceStyle: "atelier-canvas" };
+  }
+
+  const rawTheme = params.backgroundTheme ?? mapSurfaceToLegacyTheme(artDirection.surfaceStyle);
   const theme = rawTheme === "real-video" ? "studio-paper" : rawTheme;
+
+  if (aiDraft && aiDraft.slides.length > 0) {
+    const slides: PostSlide[] = aiDraft.slides.slice(0, slideCount).map((s, idx) => ({
+      id: `slide-${idx + 1}`,
+      role: s.role,
+      eyebrow: s.eyebrow,
+      headline: s.headline,
+      body: s.body,
+      priceLabel: s.role === "product" || slideCount === 1 ? firstSource?.priceLabel : undefined,
+      imageSrc: s.role === "versus" ? undefined : images[idx % Math.max(1, images.length)],
+      badTitle: s.badTitle,
+      badSub: s.badSub,
+      goodTitle: s.goodTitle,
+      goodSub: s.goodSub,
+    }));
+
+    return {
+      id,
+      brandId: params.brand.id,
+      title: aiDraft.title,
+      format: params.format ?? "4:5",
+      backgroundTheme: theme,
+      artDirection,
+      accentColor: artDirection.accentColor,
+      highlightColor: artDirection.highlightColor,
+      caption: aiDraft.caption,
+      slides,
+      renderedPngs: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
 
   const allSlides: PostSlide[] = [
     {
@@ -438,8 +607,9 @@ export function generatePostFromResource(params: {
     title: `${slideCount === 1 ? "Post" : "Carrusel"}: ${params.topic.trim() || firstSource?.title || params.brand.name}`,
     format: params.format ?? "4:5",
     backgroundTheme: theme,
-    accentColor: params.brand.accentColor,
-    highlightColor: params.brand.highlightColor,
+    artDirection,
+    accentColor: artDirection.accentColor,
+    highlightColor: artDirection.highlightColor,
     caption: `${params.topic || params.brand.tagline}\n\n${params.brand.freeShippingNote}\nTienda: ${params.brand.websiteUrl || params.brand.instagramHandle}\n\n#${params.brand.slug.replace(/-/g, "")} #emprendedores #contenido`,
     slides: allSlides.slice(0, slideCount),
     renderedPngs: [],

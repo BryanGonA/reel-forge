@@ -8,26 +8,17 @@ import {
   useVideoConfig,
 } from "remotion";
 import { Audio } from "@remotion/media";
-import { loadFont as loadFredoka } from "@remotion/google-fonts/Fredoka";
-import { loadFont as loadJakarta } from "@remotion/google-fonts/PlusJakartaSans";
 import type { ReelBeat, ReelRenderProps } from "../shared/types.ts";
 import {
   DynamicBackground,
   getBeatPalette,
+  getBodyFontFamily,
+  getDisplayFontFamily,
+  resolveEffectiveArtDirection,
   resolveMediaUrl,
   type BeatSurfacePalette,
 } from "./backgrounds/DynamicBackground.tsx";
 import { CaptionsOverlay } from "./CaptionsOverlay.tsx";
-
-const { fontFamily: displayFont } = loadFredoka("normal", {
-  weights: ["600", "700"],
-  subsets: ["latin"],
-});
-
-const { fontFamily: bodyFont } = loadJakarta("normal", {
-  weights: ["600", "700", "800"],
-  subsets: ["latin"],
-});
 
 function useActiveBeat(beats: ReelBeat[]) {
   const frame = useCurrentFrame();
@@ -51,19 +42,32 @@ function useActiveBeat(beats: ReelBeat[]) {
   return { index, beat: current, localFrame, localDuration };
 }
 
+function formatCompactUrl(raw: string): string {
+  if (!raw) return "";
+  const clean = raw.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  if (clean.length <= 34) return clean;
+  try {
+    const u = new URL(`https://${clean}`);
+    const seg = u.pathname.split("/").filter(Boolean)[0];
+    return seg ? `${u.hostname}/${seg}` : u.hostname;
+  } catch {
+    return `${clean.slice(0, 32)}…`;
+  }
+}
+
 const SafeFrame: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div
     style={{
       position: "absolute",
-      top: 150,
-      left: 64,
+      top: 152,
+      left: 68,
       right: 128,
       bottom: 510,
       display: "flex",
       flexDirection: "column",
       alignItems: "center",
       justifyContent: "flex-start",
-      gap: 24,
+      gap: 26,
     }}
   >
     {children}
@@ -88,12 +92,40 @@ const SafeZoneGuide: React.FC = () => (
   </AbsoluteFill>
 );
 
+const PillBadge: React.FC<{
+  text: string;
+  palette: BeatSurfacePalette;
+  bodyFont: string;
+  transform?: string;
+}> = ({ text, palette, bodyFont, transform }) => (
+  <div
+    style={{
+      fontFamily: bodyFont,
+      fontSize: 24,
+      fontWeight: 800,
+      letterSpacing: "0.12em",
+      textTransform: "uppercase",
+      color: palette.badgeText,
+      backgroundColor: palette.badgeBg,
+      padding: "11px 28px",
+      borderRadius: 999,
+      boxShadow: palette.isDark
+        ? "0 10px 28px rgba(0,0,0,0.28)"
+        : "0 8px 22px rgba(22,19,29,0.10)",
+      transform,
+    }}
+  >
+    {text}
+  </div>
+);
+
 const HeadlineText: React.FC<{
   text: string;
   size: number;
   palette: BeatSurfacePalette;
+  displayFont: string;
   transform?: string;
-}> = ({ text, size, palette, transform }) => (
+}> = ({ text, size, palette, displayFont, transform }) => (
   <h1
     style={{
       margin: 0,
@@ -101,13 +133,12 @@ const HeadlineText: React.FC<{
       fontSize: size,
       fontWeight: 700,
       lineHeight: 1.04,
+      letterSpacing: "-0.025em",
       textAlign: "center",
       color: palette.textColor,
-      WebkitTextStroke: palette.isDark ? `3px ${palette.strokeColor}` : "0px transparent",
-      paintOrder: "stroke fill",
       textShadow: palette.isDark
-        ? "0 10px 28px rgba(0,0,0,0.55)"
-        : "0 4px 0 rgba(255,255,255,0.85)",
+        ? "0 12px 32px rgba(0,0,0,0.48)"
+        : "0 2px 16px rgba(255,255,255,0.55)",
       transform,
     }}
   >
@@ -119,7 +150,23 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
   const { index, beat, localFrame, localDuration } = useActiveBeat(props.beats);
-  const palette = getBeatPalette(props.backgroundTheme, index, props.accentColor);
+  const effectiveDir = resolveEffectiveArtDirection({
+    artDirection: props.artDirection,
+    theme: props.backgroundTheme,
+    accentColor: props.accentColor,
+    highlightColor: props.highlightColor,
+    hasVideo: Boolean(props.backgroundVideoSrc),
+  });
+  const palette = getBeatPalette(
+    props.backgroundTheme,
+    index,
+    effectiveDir.accentColor,
+    effectiveDir,
+    effectiveDir.highlightColor,
+    Boolean(props.backgroundVideoSrc),
+  );
+  const displayFont = getDisplayFontFamily(effectiveDir.fontMood);
+  const bodyFont = getBodyFontFamily();
 
   const progressPct = Math.min(
     100,
@@ -127,24 +174,26 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
   );
   const flashOpacity =
     index > 0 && localFrame < 3
-      ? interpolate(localFrame, [0, 3], [0.24, 0], { extrapolateRight: "clamp" })
+      ? interpolate(localFrame, [0, 3], [0.16, 0], { extrapolateRight: "clamp" })
       : 0;
 
   const snap = spring({
     frame: localFrame,
     fps,
-    config: { damping: 11, stiffness: 250 },
+    config: { damping: 14, stiffness: 220 },
   });
 
-  const frame0Scale = interpolate(snap, [0, 1], [0.94, 1]);
+  // Frame 0 is immediately readable at full opacity (short-form-video retention rule)
+  const frame0Scale = interpolate(snap, [0, 1], [0.96, 1]);
 
   return (
     <AbsoluteFill>
       <DynamicBackground
         theme={props.backgroundTheme}
+        artDirection={effectiveDir}
         beatIndex={index}
-        accentColor={props.accentColor}
-        highlightColor={props.highlightColor}
+        accentColor={effectiveDir.accentColor}
+        highlightColor={effectiveDir.highlightColor}
         videoSrc={props.backgroundVideoSrc}
         assetBaseUrl={props.assetBaseUrl}
       />
@@ -152,46 +201,33 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
       <SafeFrame>
         {beat.layout === "hook" ? (
           <>
-            <div
-              style={{
-                fontFamily: bodyFont,
-                fontSize: 28,
-                fontWeight: 900,
-                letterSpacing: "0.1em",
-                textTransform: "uppercase",
-                color: "#171320",
-                backgroundColor: props.highlightColor,
-                padding: "12px 30px",
-                borderRadius: 16,
-                border: "5px solid #171320",
-                boxShadow: "6px 6px 0 #171320",
-                transform: `scale(${frame0Scale}) rotate(-2.5deg)`,
-              }}
-            >
-              {beat.eyebrow}
-            </div>
+            <PillBadge
+              text={beat.eyebrow}
+              palette={palette}
+              bodyFont={bodyFont}
+              transform={`scale(${frame0Scale})`}
+            />
 
             <HeadlineText
               text={beat.headline}
               size={76}
               palette={palette}
+              displayFont={displayFont}
               transform={`scale(${frame0Scale})`}
             />
 
             {beat.imageSrc ? (
               <div
                 style={{
-                  marginTop: 8,
+                  marginTop: 10,
                   width: 630,
                   height: 630,
-                  borderRadius: 44,
-                  border: `12px solid ${palette.isDark ? "#FFFFFF" : "#171320"}`,
-                  backgroundColor: "#FFFFFF",
+                  borderRadius: palette.cornerRadius + 8,
+                  border: `${palette.frameBorderWidth}px solid ${palette.cardBorder}`,
+                  backgroundColor: palette.cardBg,
                   overflow: "hidden",
-                  boxShadow: palette.isDark
-                    ? "0 28px 70px rgba(0,0,0,0.48)"
-                    : "14px 14px 0 rgba(23,19,32,0.16)",
-                  transform: `scale(${frame0Scale}) rotate(-2deg)`,
+                  boxShadow: palette.frameShadow,
+                  transform: `scale(${frame0Scale})`,
                 }}
               >
                 <Img
@@ -200,7 +236,7 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
                     width: "100%",
                     height: "100%",
                     objectFit: "cover",
-                    transform: `scale(${interpolate(localFrame, [0, localDuration], [1.02, 1.12], { extrapolateRight: "clamp" })})`,
+                    transform: `scale(${interpolate(localFrame, [0, localDuration], [1.02, 1.11], { extrapolateRight: "clamp" })})`,
                   }}
                 />
               </div>
@@ -208,24 +244,7 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
           </>
         ) : beat.layout === "versus" ? (
           <>
-            <div
-              style={{
-                fontFamily: bodyFont,
-                fontSize: 28,
-                fontWeight: 900,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
-                color: "#FFFFFF",
-                backgroundColor: props.accentColor,
-                padding: "12px 30px",
-                borderRadius: 16,
-                border: "5px solid #171320",
-                boxShadow: "6px 6px 0 #171320",
-                transform: "rotate(2deg)",
-              }}
-            >
-              {beat.eyebrow}
-            </div>
+            <PillBadge text={beat.eyebrow} palette={palette} bodyFont={bodyFont} />
 
             <div
               style={{
@@ -234,23 +253,23 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
                 display: "flex",
                 flexDirection: "column",
                 justifyContent: "center",
-                gap: 32,
+                gap: 28,
               }}
             >
               <div
                 style={{
-                  backgroundColor: "#221C2E",
-                  borderRadius: 34,
-                  border: "5px solid rgba(255,255,255,0.22)",
-                  padding: "42px 38px",
-                  transform: `translateX(${interpolate(snap, [0, 1], [-70, 0])}px) rotate(-1.5deg)`,
-                  boxShadow: "0 18px 44px rgba(0,0,0,0.26)",
+                  backgroundColor: palette.isDark ? "rgba(255,255,255,0.08)" : "#1C1824",
+                  borderRadius: palette.cornerRadius,
+                  border: "1.5px solid rgba(255,255,255,0.14)",
+                  padding: "40px 38px",
+                  transform: `translateX(${interpolate(snap, [0, 1], [-48, 0])}px)`,
+                  boxShadow: "0 18px 42px rgba(0,0,0,0.22)",
                 }}
               >
-                <div style={{ fontFamily: displayFont, fontSize: 54, color: "#FF7B89", lineHeight: 1.08 }}>
+                <div style={{ fontFamily: displayFont, fontSize: 52, color: "#FF8596", lineHeight: 1.08 }}>
                   ✕ {beat.badTitle}
                 </div>
-                <div style={{ fontFamily: bodyFont, fontSize: 32, color: "#DCD4E4", marginTop: 10, fontWeight: 600 }}>
+                <div style={{ fontFamily: bodyFont, fontSize: 30, color: "#DCD4E4", marginTop: 10, fontWeight: 600 }}>
                   {beat.badSub}
                 </div>
               </div>
@@ -258,25 +277,25 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
               <div
                 style={{
                   backgroundColor: "#FFFFFF",
-                  borderRadius: 34,
-                  border: `8px solid ${props.highlightColor}`,
-                  padding: "42px 36px",
+                  borderRadius: palette.cornerRadius,
+                  border: `3px solid ${effectiveDir.accentColor}`,
+                  padding: "40px 36px",
                   display: "flex",
                   alignItems: "center",
                   gap: 28,
-                  transform: `scale(${interpolate(snap, [0, 1], [0.85, 1])}) rotate(1.5deg)`,
-                  boxShadow: "12px 12px 0 rgba(23,19,32,0.22)",
+                  transform: `scale(${interpolate(snap, [0, 1], [0.9, 1])})`,
+                  boxShadow: palette.frameShadow,
                 }}
               >
                 {beat.imageSrc ? (
                   <div
                     style={{
-                      width: 220,
-                      height: 220,
-                      borderRadius: 24,
+                      width: 210,
+                      height: 210,
+                      borderRadius: Math.max(16, palette.cornerRadius - 8),
                       overflow: "hidden",
                       flexShrink: 0,
-                      border: `5px solid ${props.accentColor}`,
+                      border: `3px solid ${effectiveDir.accentColor}`,
                     }}
                   >
                     <Img
@@ -286,10 +305,17 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
                   </div>
                 ) : null}
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div style={{ fontFamily: displayFont, fontSize: 52, color: "#171320", lineHeight: 1.06 }}>
+                  <div style={{ fontFamily: displayFont, fontSize: 50, color: "#15121B", lineHeight: 1.06 }}>
                     ✓ {beat.goodTitle}
                   </div>
-                  <div style={{ fontFamily: bodyFont, fontSize: 30, color: props.accentColor, fontWeight: 800 }}>
+                  <div
+                    style={{
+                      fontFamily: bodyFont,
+                      fontSize: 28,
+                      color: effectiveDir.accentColor,
+                      fontWeight: 800,
+                    }}
+                  >
                     {beat.goodSub}
                   </div>
                 </div>
@@ -298,38 +324,24 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
           </>
         ) : beat.layout === "spotlight" ? (
           <>
-            <div
-              style={{
-                fontFamily: bodyFont,
-                fontSize: 28,
-                fontWeight: 900,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
-                color: "#171320",
-                backgroundColor: props.highlightColor,
-                padding: "12px 28px",
-                borderRadius: 16,
-                border: "5px solid #171320",
-                boxShadow: "6px 6px 0 #171320",
-                transform: `scale(${interpolate(snap, [0, 1], [0.8, 1])}) rotate(${beat.tiltDeg}deg)`,
-              }}
-            >
-              {beat.badge}
-            </div>
+            <PillBadge
+              text={beat.badge}
+              palette={palette}
+              bodyFont={bodyFont}
+              transform={`scale(${interpolate(snap, [0, 1], [0.88, 1])})`}
+            />
 
             <div
               style={{
                 position: "relative",
-                width: 740,
-                height: 740,
-                borderRadius: 46,
-                border: `14px solid ${palette.isDark ? "#FFFFFF" : "#171320"}`,
-                backgroundColor: "#FFFFFF",
+                width: 720,
+                height: 720,
+                borderRadius: palette.cornerRadius + 10,
+                border: `${palette.frameBorderWidth}px solid ${palette.cardBorder}`,
+                backgroundColor: palette.cardBg,
                 overflow: "hidden",
-                boxShadow: palette.isDark
-                  ? "0 30px 76px rgba(0,0,0,0.48)"
-                  : "16px 16px 0 rgba(23,19,32,0.16)",
-                transform: `scale(${interpolate(snap, [0, 1], [0.86, 1])}) rotate(${beat.tiltDeg}deg)`,
+                boxShadow: palette.frameShadow,
+                transform: `scale(${interpolate(snap, [0, 1], [0.9, 1])})`,
               }}
             >
               <Img
@@ -338,7 +350,7 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
                   width: "100%",
                   height: "100%",
                   objectFit: "cover",
-                  transform: `scale(${interpolate(localFrame, [0, 8, localDuration], [1.22, 1.03, beat.zoomTo], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })})`,
+                  transform: `scale(${interpolate(localFrame, [0, 8, localDuration], [1.18, 1.03, beat.zoomTo], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })})`,
                 }}
               />
 
@@ -349,15 +361,14 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
                     bottom: 24,
                     left: 24,
                     fontFamily: bodyFont,
-                    fontSize: 38,
-                    fontWeight: 900,
+                    fontSize: 36,
+                    fontWeight: 800,
+                    fontVariantNumeric: "tabular-nums",
                     color: "#FFFFFF",
-                    backgroundColor: props.accentColor,
-                    padding: "14px 30px",
-                    borderRadius: 20,
-                    border: "5px solid #FFFFFF",
-                    boxShadow: "0 12px 28px rgba(0,0,0,0.34)",
-                    transform: "rotate(-3deg)",
+                    backgroundColor: effectiveDir.accentColor,
+                    padding: "13px 28px",
+                    borderRadius: 18,
+                    boxShadow: "0 12px 28px rgba(0,0,0,0.28)",
                   }}
                 >
                   {beat.priceLabel}
@@ -365,34 +376,29 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
               ) : null}
             </div>
 
-            <HeadlineText text={beat.headline} size={58} palette={palette} />
+            <HeadlineText
+              text={beat.headline}
+              size={58}
+              palette={palette}
+              displayFont={displayFont}
+            />
           </>
         ) : beat.layout === "collage" ? (
           <>
-            <div
-              style={{
-                fontFamily: bodyFont,
-                fontSize: 28,
-                fontWeight: 900,
-                color: "#FFFFFF",
-                backgroundColor: props.accentColor,
-                padding: "12px 28px",
-                borderRadius: 16,
-                border: "5px solid #171320",
-                boxShadow: "6px 6px 0 #171320",
-                transform: "rotate(-2deg)",
-              }}
-            >
-              {beat.badge}
-            </div>
+            <PillBadge text={beat.badge} palette={palette} bodyFont={bodyFont} />
 
-            <HeadlineText text={beat.headline} size={62} palette={palette} />
+            <HeadlineText
+              text={beat.headline}
+              size={60}
+              palette={palette}
+              displayFont={displayFont}
+            />
 
             <div
               style={{
                 position: "relative",
                 width: "100%",
-                height: 580,
+                height: 560,
                 display: "flex",
                 justifyContent: "center",
                 alignItems: "center",
@@ -401,16 +407,16 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
               <div
                 style={{
                   position: "absolute",
-                  left: 10,
+                  left: 16,
                   top: 20,
-                  width: 440,
-                  height: 440,
-                  borderRadius: 38,
-                  border: `12px solid ${palette.isDark ? "#FFFFFF" : "#171320"}`,
+                  width: 430,
+                  height: 430,
+                  borderRadius: palette.cornerRadius + 6,
+                  border: `${palette.frameBorderWidth}px solid ${palette.cardBorder}`,
                   overflow: "hidden",
-                  backgroundColor: "#FFFFFF",
-                  boxShadow: "0 24px 60px rgba(0,0,0,0.28)",
-                  transform: `scale(${interpolate(snap, [0, 1], [0.8, 1])}) rotate(-6deg)`,
+                  backgroundColor: palette.cardBg,
+                  boxShadow: palette.frameShadow,
+                  transform: `scale(${interpolate(snap, [0, 1], [0.88, 1])}) rotate(-3deg)`,
                 }}
               >
                 <Img
@@ -421,16 +427,16 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
               <div
                 style={{
                   position: "absolute",
-                  right: 10,
-                  bottom: 10,
-                  width: 440,
-                  height: 440,
-                  borderRadius: 38,
-                  border: `12px solid ${props.highlightColor}`,
+                  right: 16,
+                  bottom: 12,
+                  width: 430,
+                  height: 430,
+                  borderRadius: palette.cornerRadius + 6,
+                  border: `4px solid ${effectiveDir.accentColor}`,
                   overflow: "hidden",
-                  backgroundColor: "#FFFFFF",
-                  boxShadow: "0 24px 60px rgba(0,0,0,0.3)",
-                  transform: `scale(${interpolate(snap, [0, 1], [0.8, 1])}) rotate(6deg)`,
+                  backgroundColor: palette.cardBg,
+                  boxShadow: palette.frameShadow,
+                  transform: `scale(${interpolate(snap, [0, 1], [0.88, 1])}) rotate(3deg)`,
                 }}
               >
                 <Img
@@ -444,13 +450,12 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
               <div
                 style={{
                   fontFamily: bodyFont,
-                  fontSize: 30,
+                  fontSize: 28,
                   fontWeight: 800,
-                  color: "#171320",
-                  backgroundColor: props.highlightColor,
+                  color: palette.badgeText,
+                  backgroundColor: palette.badgeBg,
                   padding: "12px 28px",
                   borderRadius: 999,
-                  border: "4px solid #171320",
                 }}
               >
                 {beat.sublabel}
@@ -459,70 +464,84 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
           </>
         ) : (
           <>
-            <div
-              style={{
-                fontFamily: bodyFont,
-                fontSize: 28,
-                fontWeight: 900,
-                letterSpacing: "0.1em",
-                textTransform: "uppercase",
-                color: "#171320",
-                backgroundColor: props.highlightColor,
-                padding: "12px 30px",
-                borderRadius: 16,
-                border: "5px solid #171320",
-                boxShadow: "6px 6px 0 #171320",
-                transform: `scale(${interpolate(snap, [0, 1], [0.86, 1])}) rotate(-2.5deg)`,
-              }}
-            >
-              {beat.badge}
-            </div>
+            <PillBadge
+              text={beat.badge}
+              palette={palette}
+              bodyFont={bodyFont}
+              transform={`scale(${interpolate(snap, [0, 1], [0.9, 1])})`}
+            />
 
-            <HeadlineText text={beat.headline} size={72} palette={palette} />
+            <HeadlineText
+              text={beat.headline}
+              size={72}
+              palette={palette}
+              displayFont={displayFont}
+            />
 
-            <div
-              style={{
-                marginTop: 8,
-                width: 630,
-                height: 630,
-                borderRadius: 44,
-                border: `12px solid ${palette.isDark ? "#FFFFFF" : "#171320"}`,
-                backgroundColor: "#FFFFFF",
-                overflow: "hidden",
-                boxShadow: "14px 14px 0 rgba(23,19,32,0.18)",
-                transform: "rotate(-2deg)",
-                position: "relative",
-              }}
-            >
-              {beat.imageSrc ? (
+            {beat.imageSrc ? (
+              <div
+                style={{
+                  marginTop: 8,
+                  width: 620,
+                  height: 620,
+                  borderRadius: palette.cornerRadius + 8,
+                  border: `${palette.frameBorderWidth}px solid ${palette.cardBorder}`,
+                  backgroundColor: palette.cardBg,
+                  overflow: "hidden",
+                  boxShadow: palette.frameShadow,
+                  position: "relative",
+                }}
+              >
                 <Img
                   src={resolveMediaUrl(beat.imageSrc, props.assetBaseUrl)}
                   style={{ width: "100%", height: "100%", objectFit: "cover" }}
                 />
-              ) : null}
+                <div
+                  style={{
+                    position: "absolute",
+                    bottom: 20,
+                    left: 20,
+                    right: 20,
+                    backgroundColor: "rgba(20, 17, 27, 0.92)",
+                    borderRadius: 22,
+                    border: `2px solid ${effectiveDir.accentColor}`,
+                    padding: "16px 22px",
+                    textAlign: "center",
+                  }}
+                >
+                  <div style={{ fontFamily: bodyFont, fontSize: 30, fontWeight: 800, color: effectiveDir.highlightColor }}>
+                    {beat.handle || props.brandName}
+                  </div>
+                  {beat.storeUrl ? (
+                    <div style={{ fontFamily: bodyFont, fontSize: 22, fontWeight: 600, color: "#FAF8F5", marginTop: 4 }}>
+                      {formatCompactUrl(beat.storeUrl)}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : (
               <div
                 style={{
-                  position: "absolute",
-                  bottom: 20,
-                  left: 20,
-                  right: 20,
-                  backgroundColor: "rgba(23, 19, 32, 0.94)",
-                  borderRadius: 24,
-                  border: `4px solid ${props.accentColor}`,
-                  padding: "16px 22px",
+                  marginTop: 28,
+                  width: "92%",
+                  backgroundColor: palette.isDark ? "rgba(255,255,255,0.08)" : "#16131D",
+                  borderRadius: palette.cornerRadius,
+                  border: `2px solid ${effectiveDir.accentColor}`,
+                  padding: "36px 32px",
                   textAlign: "center",
+                  boxShadow: palette.frameShadow,
                 }}
               >
-                <div style={{ fontFamily: bodyFont, fontSize: 32, fontWeight: 900, color: props.highlightColor }}>
+                <div style={{ fontFamily: displayFont, fontSize: 44, fontWeight: 700, color: effectiveDir.highlightColor }}>
                   {beat.handle || props.brandName}
                 </div>
                 {beat.storeUrl ? (
-                  <div style={{ fontFamily: bodyFont, fontSize: 24, fontWeight: 700, color: "#FFFFFF" }}>
-                    {beat.storeUrl}
+                  <div style={{ fontFamily: bodyFont, fontSize: 26, fontWeight: 600, color: "#FAF8F5", marginTop: 10 }}>
+                    {formatCompactUrl(beat.storeUrl)}
                   </div>
                 ) : null}
               </div>
-            </div>
+            )}
           </>
         )}
       </SafeFrame>
@@ -544,22 +563,22 @@ export const ViralRetentionReel: React.FC<ReelRenderProps> = (props) => {
           top: 0,
           left: 0,
           right: 0,
-          height: 10,
-          backgroundColor: palette.isDark ? "rgba(255,255,255,0.22)" : "rgba(23,19,32,0.12)",
+          height: 8,
+          backgroundColor: palette.isDark ? "rgba(255,255,255,0.18)" : "rgba(22,19,29,0.09)",
         }}
       >
         <div
           style={{
             height: "100%",
             width: `${progressPct}%`,
-            backgroundColor: props.accentColor,
+            backgroundColor: effectiveDir.accentColor,
           }}
         />
       </div>
 
       <CaptionsOverlay
         captions={props.captions}
-        accentColor={props.accentColor}
+        accentColor={effectiveDir.accentColor}
         isDarkBackground={palette.isDark}
         fontFamily={bodyFont}
       />

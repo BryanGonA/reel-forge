@@ -145,6 +145,7 @@ export class RenderRunner {
             storeUrl: brand.websiteUrl.replace(/^https?:\/\//, ""),
             format: post.format,
             backgroundTheme: post.backgroundTheme,
+            artDirection: post.artDirection,
             accentColor: post.accentColor,
             highlightColor: post.highlightColor,
             slideIndex: i,

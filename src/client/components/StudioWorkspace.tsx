@@ -10,14 +10,17 @@ import {
   Layers,
   Loader2,
   Mic,
+  Palette,
   Plus,
+  RefreshCw,
   Settings,
   Shield,
   Sparkles,
   Wand2,
 } from "lucide-react";
+import { deriveBrandArtDirection } from "../../shared/art-direction.ts";
 import type {
-  BackgroundTheme,
+  ArtDirection,
   BrandProfile,
   PostFormat,
   PostProject,
@@ -28,14 +31,14 @@ import { SocialPostStill } from "../../remotion/SocialPostStill.tsx";
 import { ViralRetentionReel } from "../../remotion/ViralRetentionReel.tsx";
 import { api, type RenderJob } from "../api.ts";
 
-const BACKGROUND_OPTIONS: Array<{ id: BackgroundTheme; label: string; desc: string }> = [
-  { id: "studio-paper", label: "Papel Estudio", desc: "Cuadrícula crema luminosa" },
-  { id: "color-blocks", label: "Bloques Pop", desc: "Cambia de color por corte" },
-  { id: "sunlit-mesh", label: "Malla Solar", desc: "Gradiente pastel limpio" },
-  { id: "real-video", label: "Video Real", desc: "Usa tu clip local de fondo" },
-];
-
 const GEMINI_VOICES = ["Zephyr", "Kore", "Leda", "Puck", "Aoede", "Fenrir"];
+
+const FONT_MOOD_LABELS: Record<ArtDirection["fontMood"], string> = {
+  playful: "Fredoka · Creativa",
+  editorial: "Fraunces · Editorial",
+  modern: "Bricolage · Moderna",
+  bold: "Syne · Impacto",
+};
 
 interface StudioWorkspaceProps {
   brands: BrandProfile[];
@@ -63,6 +66,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
   const [newTopic, setNewTopic] = useState("");
   const [quickUrl, setQuickUrl] = useState("");
+  const [designPrompt, setDesignPrompt] = useState("");
   const [showSafeZone, setShowSafeZone] = useState(false);
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -117,7 +121,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               const found = pRes.posts.find((p) => p.id === job.projectId);
               if (found) setActivePost(found);
             }
-            setFeedback("¡Exportación lista para descargar y publicar!");
+            setFeedback("Exportación terminada y lista para descargar.");
           }
         } catch {
           // Keep polling quietly
@@ -133,10 +137,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     setError(null);
     try {
       const { source } = await api.ingestWeb(quickUrl.trim(), activeBrand.id);
-      const updated = { ...activeBrand, sources: [source, ...activeBrand.sources] };
-      onBrandUpdated(updated);
+      onBrandUpdated({ ...activeBrand, sources: [source, ...activeBrand.sources] });
       setQuickUrl("");
-      setFeedback(`Recurso agregado desde web: ${source.title}`);
+      setFeedback(`Fuente agregada: ${source.title}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -163,7 +166,25 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         added.push(source);
       }
       onBrandUpdated({ ...activeBrand, sources: [...added, ...activeBrand.sources] });
-      setFeedback(`Subido(s) ${added.length} archivo(s) a ${category}.`);
+      setFeedback(`${added.length} archivo(s) cargado(s) en ${category}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleEnhancePrompt = async () => {
+    setBusyAction("enhance-prompt");
+    setError(null);
+    try {
+      const res = await api.enhanceContent({
+        brandId: activeBrand.id,
+        mode: "prompt",
+        inputText: newTopic,
+      });
+      setNewTopic(res.improvedText);
+      setFeedback(res.notes || "Brief optimizado con la identidad de tu marca.");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -179,13 +200,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       const { reel } = await api.generateReel({
         brandId: activeBrand.id,
         topic: newTopic.trim() || `Beneficio principal de ${activeBrand.name}`,
-        backgroundTheme: activeReel?.renderProps.backgroundTheme ?? activeBrand.defaultBackground,
       });
       setReels((prev) => [reel, ...prev]);
       setActiveReel(reel);
       setMode("reels");
       setNewTopic("");
-      setFeedback("Guion viral en loop generado. Ahora genera la voz o ajusta el fondo en vivo.");
+      setFeedback(
+        `Reel creado con dirección visual «${reel.renderProps.artDirection?.styleName ?? "IA"}».`,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -201,16 +223,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       const { post } = await api.generatePost({
         brandId: activeBrand.id,
         topic: newTopic.trim() || activeBrand.tagline || activeBrand.name,
-        format: "4:5",
+        format: slideCount === 1 ? "1:1" : "4:5",
         slideCount,
-        backgroundTheme: activeBrand.defaultBackground,
       });
       setPosts((prev) => [post, ...prev]);
       setActivePost(post);
       setActiveSlideIdx(0);
       setMode("posts");
       setNewTopic("");
-      setFeedback(slideCount > 1 ? "Carrusel creado." : "Post individual creado.");
+      setFeedback(
+        `${slideCount > 1 ? "Carrusel" : "Post"} generado con dirección visual «${post.artDirection?.styleName ?? "IA"}».`,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -224,7 +247,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     setError(null);
     try {
       const { post } = await api.convertReelToPost(activeReel.id, {
-        format: "4:5",
+        format: singleSlideOnly ? "1:1" : "4:5",
         singleSlideOnly,
       });
       setPosts((prev) => [post, ...prev]);
@@ -233,8 +256,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       setMode("posts");
       setFeedback(
         singleSlideOnly
-          ? "Post creado directamente desde tu Reel."
-          : `Carrusel de ${post.slides.length} láminas creado desde tu Reel.`,
+          ? "Post 1:1 derivado del Reel."
+          : `Carrusel de ${post.slides.length} láminas derivado del Reel.`,
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -263,6 +286,119 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   };
 
+  const handleRedesignArtDirection = async () => {
+    const projectId = mode === "reels" ? activeReel?.id : activePost?.id;
+    if (!projectId) return;
+    setBusyAction("redesign");
+    setError(null);
+    try {
+      const res = await api.redesignArtDirection({
+        brandId: activeBrand.id,
+        kind: mode === "reels" ? "reel" : "post",
+        projectId,
+        instruction: designPrompt.trim() || undefined,
+      });
+      if (res.reel) {
+        setActiveReel(res.reel);
+        setReels((prev) => prev.map((r) => (r.id === res.reel!.id ? res.reel! : r)));
+      }
+      if (res.post) {
+        setActivePost(res.post);
+        setPosts((prev) => prev.map((p) => (p.id === res.post!.id ? res.post! : p)));
+      }
+      setDesignPrompt("");
+      setFeedback(`Nueva dirección visual aplicada: ${res.artDirection.styleName}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleEnhanceScript = async () => {
+    if (!activeReel) return;
+    setBusyAction("enhance-script");
+    setError(null);
+    try {
+      const res = await api.enhanceContent({
+        brandId: activeBrand.id,
+        mode: "script",
+        inputText: activeReel.script,
+      });
+      await persistReel({ ...activeReel, script: res.improvedText });
+      setFeedback(res.notes || "Guion mejorado para mayor retención.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleEnhanceCaption = async () => {
+    setBusyAction("enhance-caption");
+    setError(null);
+    try {
+      if (mode === "reels" && activeReel) {
+        const res = await api.enhanceContent({
+          brandId: activeBrand.id,
+          mode: "caption",
+          inputText: activeReel.seoCaption || activeReel.title,
+        });
+        await persistReel({ ...activeReel, seoCaption: res.improvedText });
+        setFeedback(res.notes || "Caption SEO optimizado con IA.");
+      } else if (mode === "posts" && activePost) {
+        const res = await api.enhanceContent({
+          brandId: activeBrand.id,
+          mode: "caption",
+          inputText: activePost.caption || activePost.title,
+        });
+        await persistPost({ ...activePost, caption: res.improvedText });
+        setFeedback(res.notes || "Caption SEO optimizado con IA.");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleEnhanceSlide = async () => {
+    if (!activePost) return;
+    const slide = activePost.slides[activeSlideIdx];
+    if (!slide) return;
+    setBusyAction("enhance-slide");
+    setError(null);
+    try {
+      const res = await api.enhanceContent({
+        brandId: activeBrand.id,
+        mode: "slide",
+        inputText: slide.headline,
+        slideContext: {
+          eyebrow: slide.eyebrow,
+          headline: slide.headline,
+          body: slide.body,
+          role: slide.role,
+        },
+      });
+      const updatedSlides = activePost.slides.map((s, idx) =>
+        idx === activeSlideIdx
+          ? {
+              ...s,
+              eyebrow: res.slideFields?.eyebrow || s.eyebrow,
+              headline: res.slideFields?.headline || res.improvedText || s.headline,
+              body: res.slideFields?.body ?? s.body,
+            }
+          : s,
+      );
+      await persistPost({ ...activePost, slides: updatedSlides });
+      setFeedback(res.notes || `Lámina ${activeSlideIdx + 1} pulida con IA.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleGenerateVoice = async () => {
     if (!activeReel) return;
     setBusyAction("voice");
@@ -278,7 +414,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       setActiveReel(reel);
       setReels((prev) => prev.map((r) => (r.id === reel.id ? reel : r)));
       setFeedback(
-        `¡Voz generada (${durationSeconds}s) y ${reel.renderProps.captions.length} subtítulos sincronizados! Dale Play en el preview.`,
+        `Voz y subtítulos sincronizados (${durationSeconds.toFixed(1)}s · ${reel.renderProps.captions.length} palabras).`,
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -287,10 +423,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   };
 
-  const handleRenderReel = async () => {
+  const handleExportReel = async () => {
     if (!activeReel) return;
     setError(null);
-    setFeedback(null);
+    setFeedback("Renderizando video MP4 1080×1920...");
     try {
       const { job } = await api.startReelRender(activeReel.id);
       setActiveJob(job);
@@ -299,10 +435,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   };
 
-  const handleRenderPost = async () => {
+  const handleExportPost = async () => {
     if (!activePost) return;
     setError(null);
-    setFeedback(null);
+    setFeedback(`Renderizando ${activePost.slides.length} lámina(s) PNG HD...`);
     try {
       const { job } = await api.startPostRender(activePost.id);
       setActiveJob(job);
@@ -311,166 +447,271 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   };
 
-  const activeSlide = activePost?.slides[activeSlideIdx] ?? activePost?.slides[0] ?? null;
+  const activeSlide = activePost?.slides[activeSlideIdx] ?? activePost?.slides[0];
+  const currentArtDirection: ArtDirection =
+    (mode === "reels" ? activeReel?.renderProps.artDirection : activePost?.artDirection) ??
+    deriveBrandArtDirection(activeBrand, mode === "reels");
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF7F2]">
+    <div className="min-h-[100dvh] bg-[var(--rf-ground)] text-[var(--rf-ink)]">
       {/* Top Studio Bar */}
-      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#18141F]/10 bg-white/95 px-5 py-3 backdrop-blur">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FF3B6B] font-black text-white shadow-xs">
-            RF
-          </div>
-          <div>
-            <div className="font-display text-lg font-bold leading-none">ReelForge</div>
-            <div className="text-[11px] font-semibold text-[#6B6178]">Estudio Local de Reels y Posts</div>
-          </div>
+      <header className="sticky top-0 z-20 border-b border-[var(--rf-border)] bg-[var(--rf-surface)]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-5 py-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--rf-ink)] font-display text-sm font-bold text-white">
+              RF
+            </div>
+            <div>
+              <div className="font-display text-base font-bold leading-tight">ReelForge</div>
+              <div className="text-[11px] font-medium text-[var(--rf-muted)]">
+                Estudio creativo local
+              </div>
+            </div>
 
-          <select
-            value={activeBrand.id}
-            onChange={(e) => {
-              const found = brands.find((b) => b.id === e.target.value);
-              if (found) onSelectBrand(found);
-            }}
-            className="ml-2 rounded-xl border border-[#18141F]/15 bg-[#FAF7F2] px-3 py-1.5 text-sm font-bold"
-          >
-            {brands.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
+            <div className="ml-2 h-5 w-px bg-[var(--rf-border)]" />
 
-          <button
-            onClick={onOpenWizard}
-            className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#18141F] bg-[#FFE600] px-3 py-1.5 text-xs font-extrabold text-[#18141F] hover:opacity-90"
-          >
-            <Plus className="h-3.5 w-3.5" /> Nueva Marca (Wizard IA)
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="flex rounded-xl bg-[#FAF7F2] p-1 border border-[#18141F]/10">
-            <button
-              onClick={() => setMode("reels")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-extrabold transition ${
-                mode === "reels" ? "bg-[#18141F] text-white" : "text-[#6B6178]"
-              }`}
+            <select
+              aria-label="Seleccionar marca"
+              value={activeBrand.id}
+              onChange={(e) => {
+                const found = brands.find((b) => b.id === e.target.value);
+                if (found) onSelectBrand(found);
+              }}
+              className="rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-3 py-1.5 text-sm font-semibold text-[var(--rf-ink)] hover:border-[var(--rf-border-strong)]"
             >
-              <Film className="h-3.5 w-3.5" /> Reels 9:16 ({reels.length})
-            </button>
+              {brands.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+
             <button
-              onClick={() => setMode("posts")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-extrabold transition ${
-                mode === "posts" ? "bg-[#18141F] text-white" : "text-[#6B6178]"
-              }`}
+              onClick={onOpenWizard}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--rf-border-strong)] bg-[var(--rf-surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--rf-ink)] hover:bg-[var(--rf-surface-subtle)]"
             >
-              <Layers className="h-3.5 w-3.5" /> Posts / Carruseles ({posts.length})
+              <Plus className="h-3.5 w-3.5" strokeWidth={1.75} /> Nueva marca
             </button>
           </div>
 
-          <button
-            onClick={onOpenWizard}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#18141F]/15 bg-white px-3 py-1.5 text-xs font-bold hover:bg-[#FAF7F2]"
-          >
-            <Settings className="h-3.5 w-3.5" />
-            {setupStatus?.geminiConfigured ? "API OK" : "Configurar API"}
-          </button>
+          <div className="flex items-center gap-2.5">
+            <div
+              role="tablist"
+              aria-label="Formato de contenido"
+              className="flex rounded-full border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] p-1"
+            >
+              <button
+                role="tab"
+                aria-selected={mode === "reels"}
+                onClick={() => setMode("reels")}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold tabular-nums ${
+                  mode === "reels"
+                    ? "bg-[var(--rf-ink)] text-white"
+                    : "text-[var(--rf-muted)] hover:text-[var(--rf-ink)]"
+                }`}
+              >
+                <Film className="h-3.5 w-3.5" strokeWidth={1.75} /> Reels 9:16 ({reels.length})
+              </button>
+              <button
+                role="tab"
+                aria-selected={mode === "posts"}
+                onClick={() => setMode("posts")}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold tabular-nums ${
+                  mode === "posts"
+                    ? "bg-[var(--rf-ink)] text-white"
+                    : "text-[var(--rf-muted)] hover:text-[var(--rf-ink)]"
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" strokeWidth={1.75} /> Posts y Carruseles ({posts.length})
+              </button>
+            </div>
+
+            <button
+              onClick={onOpenWizard}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--rf-border)] bg-[var(--rf-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--rf-muted)] hover:text-[var(--rf-ink)]"
+              title="Configurar API y extras"
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  setupStatus?.geminiConfigured ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+              />
+              <Settings className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>{setupStatus?.geminiConfigured ? "Gemini conectado" : "Conectar API"}</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {feedback ? (
-        <div className="mx-5 mt-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900">
-          {feedback}
-        </div>
-      ) : null}
-      {error ? (
-        <div className="mx-5 mt-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-900">
-          {error}
+      {/* Alerts & Live Render Progress */}
+      {(feedback || error || activeJob) ? (
+        <div className="mx-auto max-w-[1440px] space-y-2 px-5 pt-4">
+          {feedback ? (
+            <div className="flex items-center justify-between rounded-[12px] border border-emerald-600/20 bg-emerald-50/90 px-4 py-2.5 text-xs font-semibold text-emerald-950">
+              <span className="inline-flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" strokeWidth={1.75} /> {feedback}
+              </span>
+              <button onClick={() => setFeedback(null)} className="text-emerald-700 hover:underline">
+                Cerrar
+              </button>
+            </div>
+          ) : null}
+          {error ? (
+            <div className="flex items-center justify-between rounded-[12px] border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-950">
+              <span>{error}</span>
+              <button onClick={() => setError(null)} className="text-rose-700 hover:underline">
+                Cerrar
+              </button>
+            </div>
+          ) : null}
+          {activeJob && activeJob.status !== "error" ? (
+            <div className="rounded-[12px] border border-[var(--rf-border)] bg-[var(--rf-surface)] px-4 py-3">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span className="inline-flex items-center gap-2">
+                  {activeJob.status === "done" ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" strokeWidth={1.75} />
+                  ) : (
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--rf-accent)]" strokeWidth={1.75} />
+                  )}
+                  Exportación ({activeJob.kind === "reel" ? "Reel MP4" : "Post PNG"}) · {activeJob.status}
+                </span>
+                <span className="tabular-nums">{activeJob.progress}%</span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--rf-stage)]">
+                <div
+                  className="h-full bg-[var(--rf-accent)]"
+                  style={{ width: `${activeJob.progress}%` }}
+                />
+              </div>
+              {activeJob.outputs.length > 0 ? (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {activeJob.outputs.map((out) => (
+                    <a
+                      key={out}
+                      href={out}
+                      target="_blank"
+                      rel="noreferrer"
+                      download
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--rf-ink)] px-3.5 py-1 text-xs font-semibold text-white hover:opacity-90"
+                    >
+                      <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      {out.split("/").pop()}
+                    </a>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {/* 3-Column Studio Grid */}
-      <main className="grid flex-1 grid-cols-1 gap-5 p-5 lg:grid-cols-12">
-        {/* LEFT COLUMN: Generator + Brand Sources + Projects */}
-        <section className="space-y-4 lg:col-span-3">
-          {/* Quick AI Content Generator */}
-          <div className="rounded-2xl border border-[#18141F]/10 bg-white p-4 shadow-xs space-y-3">
-            <div className="flex items-center gap-2 text-sm font-extrabold">
-              <Sparkles className="h-4 w-4 text-[#FF3B6B]" /> Crear contenido nuevo
+      {/* Main 3-Column Operate Workspace */}
+      <main className="mx-auto grid max-w-[1440px] gap-6 px-5 py-6 lg:grid-cols-12">
+        {/* LEFT RAIL: Create + AI Prompt Enhancer + Sources + Library */}
+        <section className="space-y-5 lg:col-span-3">
+          {/* Brief & AI Generator */}
+          <div className="space-y-3 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-sm font-bold text-[var(--rf-ink)]">
+                Crear pieza con IA
+              </h2>
+              <button
+                disabled={busyAction !== null}
+                onClick={handleEnhancePrompt}
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--rf-accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--rf-accent)] hover:bg-[var(--rf-accent)] hover:text-white disabled:opacity-45"
+                title="Mejora tu idea usando la identidad de marca y tu API conectada"
+              >
+                {busyAction === "enhance-prompt" ? (
+                  <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.75} />
+                ) : (
+                  <Sparkles className="h-3 w-3" strokeWidth={1.75} />
+                )}
+                Mejorar idea
+              </button>
             </div>
+
             <textarea
-              rows={2}
+              rows={3}
               value={newTopic}
               onChange={(e) => setNewTopic(e.target.value)}
-              placeholder="Ej. Empaques que duplican el valor percibido, promo fin de semana..."
-              className="w-full rounded-xl border border-[#18141F]/15 bg-[#FAF7F2] px-3 py-2 text-xs"
+              placeholder="Describe una idea breve (ej. etiquetas para botellas en eventos) y pulsa «Mejorar idea» o genera directo..."
+              className="w-full resize-none rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] p-2.5 text-xs leading-relaxed text-[var(--rf-ink)] placeholder:text-[var(--rf-muted)]/75"
             />
-            <div className="grid grid-cols-2 gap-2">
+
+            <div className="space-y-2">
               <button
                 disabled={busyAction !== null}
                 onClick={handleGenerateReel}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FF3B6B] px-3 py-2 text-xs font-extrabold text-white hover:opacity-95 disabled:opacity-40"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[var(--rf-accent)] px-4 py-2.5 text-xs font-bold text-white hover:bg-[var(--rf-accent-hover)] active:scale-[0.99] disabled:opacity-45"
               >
                 {busyAction === "generate-reel" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
                 ) : (
-                  <Wand2 className="h-3.5 w-3.5" />
+                  <Wand2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                 )}
-                Nuevo Reel IA
+                Generar Reel 9:16 con IA
               </button>
-              <button
-                disabled={busyAction !== null}
-                onClick={() => handleGeneratePost(4)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#18141F] px-3 py-2 text-xs font-extrabold text-white hover:opacity-90 disabled:opacity-40"
-              >
-                <Layers className="h-3.5 w-3.5" /> Carrusel (4)
-              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  disabled={busyAction !== null}
+                  onClick={() => handleGeneratePost(4)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[var(--rf-ink)] px-3 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-45"
+                >
+                  <Layers className="h-3.5 w-3.5" strokeWidth={1.75} /> Carrusel 4:5
+                </button>
+                <button
+                  disabled={busyAction !== null}
+                  onClick={() => handleGeneratePost(1)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--rf-border-strong)] bg-[var(--rf-surface)] px-3 py-2 text-xs font-semibold text-[var(--rf-ink)] hover:bg-[var(--rf-surface-subtle)] disabled:opacity-45"
+                >
+                  <ImageIcon className="h-3.5 w-3.5" strokeWidth={1.75} /> Post 1:1
+                </button>
+              </div>
             </div>
-            <button
-              disabled={busyAction !== null}
-              onClick={() => handleGeneratePost(1)}
-              className="w-full rounded-xl border border-[#18141F]/15 bg-[#FAF7F2] px-3 py-1.5 text-xs font-bold hover:bg-[#EFEAE0]"
-            >
-              + Post individual (1 imagen)
-            </button>
           </div>
 
-          {/* Quick Source Ingest */}
-          <div className="rounded-2xl border border-[#18141F]/10 bg-white p-4 shadow-xs space-y-3">
+          {/* Brand Sources */}
+          <div className="space-y-3 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold uppercase tracking-wide text-[#6B6178]">
-                Fuentes de {activeBrand.name} ({activeBrand.sources.length})
+              <h2 className="font-display text-sm font-bold text-[var(--rf-ink)]">
+                Fuentes de marca
+              </h2>
+              <span className="text-xs font-semibold text-[var(--rf-muted)] tabular-nums">
+                {activeBrand.sources.length}
               </span>
             </div>
+
             <div className="flex gap-1.5">
               <input
                 value={quickUrl}
                 onChange={(e) => setQuickUrl(e.target.value)}
-                placeholder="Pegar URL web / producto..."
-                className="min-w-0 flex-1 rounded-lg border border-[#18141F]/15 px-2.5 py-1.5 text-xs"
+                placeholder="Pegar URL web o producto..."
+                className="flex-1 rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-2.5 py-1.5 text-xs"
               />
               <button
                 disabled={busyAction !== null || !quickUrl.trim()}
                 onClick={handleQuickIngestWeb}
-                className="rounded-lg bg-[#18141F] px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-40"
+                aria-label="Extraer contenido de URL"
+                className="rounded-[10px] bg-[var(--rf-ink)] px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
               >
-                <Globe className="h-3.5 w-3.5" />
+                <Globe className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             </div>
+
             <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
-                  { cat: "videos", label: "+ Video", accept: "video/*" },
-                  { cat: "photos", label: "+ Foto", accept: "image/*" },
-                  { cat: "music", label: "+ Audio", accept: "audio/*" },
+                  { cat: "videos", label: "Video", accept: "video/*" },
+                  { cat: "photos", label: "Foto", accept: "image/*" },
+                  { cat: "music", label: "Audio", accept: "audio/*" },
                 ] as const
               ).map((u) => (
                 <label
                   key={u.cat}
-                  className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-dashed border-[#18141F]/25 bg-[#FAF7F2] py-1.5 text-[11px] font-bold hover:border-[#FF3B6B]"
+                  className="flex cursor-pointer items-center justify-center gap-1 rounded-[10px] border border-dashed border-[var(--rf-border-strong)] bg-[var(--rf-surface-subtle)] py-1.5 text-[11px] font-semibold text-[var(--rf-ink)] hover:border-[var(--rf-accent)] hover:text-[var(--rf-accent)]"
                 >
-                  <FolderUp className="h-3 w-3" /> {u.label}
+                  <FolderUp className="h-3 w-3" strokeWidth={1.75} /> {u.label}
                   <input
                     type="file"
                     multiple
@@ -481,43 +722,51 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 </label>
               ))}
             </div>
-            <div className="max-h-40 space-y-1.5 overflow-y-auto">
-              {activeBrand.sources.map((src) => (
-                <div
-                  key={src.id}
-                  className="flex items-center gap-2 rounded-lg bg-[#FAF7F2] px-2 py-1.5 text-xs"
-                >
-                  {src.images[0] ? (
-                    <img src={src.images[0]} alt="" className="h-7 w-7 rounded object-cover" />
-                  ) : (
-                    <ImageIcon className="h-4 w-4 text-[#6B6178]" />
-                  )}
-                  <span className="truncate font-semibold">{src.title}</span>
-                </div>
-              ))}
-            </div>
+
+            {activeBrand.sources.length > 0 ? (
+              <div className="max-h-36 space-y-1.5 overflow-y-auto">
+                {activeBrand.sources.map((src) => (
+                  <div
+                    key={src.id}
+                    className="flex items-center gap-2 rounded-[10px] bg-[var(--rf-surface-subtle)] px-2.5 py-1.5 text-xs"
+                  >
+                    {src.images[0] ? (
+                      <img src={src.images[0]} alt="" className="h-6 w-6 rounded object-cover" />
+                    ) : (
+                      <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[var(--rf-muted)]" strokeWidth={1.75} />
+                    )}
+                    <span className="truncate font-medium">{src.title}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] leading-relaxed text-[var(--rf-muted)]">
+                Sube fotos o clips reales de tus productos para que la IA los integre en el escenario.
+              </p>
+            )}
           </div>
 
-          {/* Project Switcher List */}
-          <div className="rounded-2xl border border-[#18141F]/10 bg-white p-4 shadow-xs space-y-2">
-            <div className="text-xs font-extrabold uppercase tracking-wide text-[#6B6178]">
+          {/* Project Library */}
+          <div className="space-y-2.5 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
+            <h2 className="font-display text-sm font-bold text-[var(--rf-ink)]">
               {mode === "reels" ? "Tus Reels" : "Tus Posts y Carruseles"}
-            </div>
+            </h2>
             <div className="max-h-56 space-y-1.5 overflow-y-auto">
               {mode === "reels"
                 ? reels.map((r) => (
                     <button
                       key={r.id}
                       onClick={() => setActiveReel(r)}
-                      className={`w-full rounded-xl border px-3 py-2 text-left text-xs transition ${
+                      className={`w-full rounded-[10px] border px-3 py-2 text-left text-xs ${
                         activeReel?.id === r.id
-                          ? "border-[#FF3B6B] bg-[#FFF2F5] font-bold"
-                          : "border-transparent bg-[#FAF7F2] hover:border-[#18141F]/15"
+                          ? "border-[var(--rf-accent)] bg-[var(--rf-accent-soft)] font-semibold text-[var(--rf-ink)]"
+                          : "border-transparent bg-[var(--rf-surface-subtle)] text-[var(--rf-ink)] hover:border-[var(--rf-border)]"
                       }`}
                     >
                       <div className="truncate">{r.title}</div>
-                      <div className="text-[10px] text-[#6B6178]">
-                        {r.renderProps.backgroundTheme} · {r.renderProps.durationSeconds}s
+                      <div className="mt-0.5 text-[11px] text-[var(--rf-muted)] tabular-nums">
+                        {r.renderProps.artDirection?.styleName ?? r.renderProps.backgroundTheme} ·{" "}
+                        {r.renderProps.durationSeconds}s
                       </div>
                     </button>
                   ))
@@ -528,14 +777,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         setActivePost(p);
                         setActiveSlideIdx(0);
                       }}
-                      className={`w-full rounded-xl border px-3 py-2 text-left text-xs transition ${
+                      className={`w-full rounded-[10px] border px-3 py-2 text-left text-xs ${
                         activePost?.id === p.id
-                          ? "border-[#FF3B6B] bg-[#FFF2F5] font-bold"
-                          : "border-transparent bg-[#FAF7F2] hover:border-[#18141F]/15"
+                          ? "border-[var(--rf-accent)] bg-[var(--rf-accent-soft)] font-semibold text-[var(--rf-ink)]"
+                          : "border-transparent bg-[var(--rf-surface-subtle)] text-[var(--rf-ink)] hover:border-[var(--rf-border)]"
                       }`}
                     >
                       <div className="truncate">{p.title}</div>
-                      <div className="text-[10px] text-[#6B6178]">
+                      <div className="mt-0.5 text-[11px] text-[var(--rf-muted)] tabular-nums">
                         {p.format} · {p.slides.length} lámina(s)
                       </div>
                     </button>
@@ -544,217 +793,220 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </div>
         </section>
 
-        {/* CENTER COLUMN: LIVE INTERACTIVE PREVIEW */}
+        {/* CENTER GALLERY STAGE: Artwork leads, chrome recedes */}
         <section className="flex flex-col items-center lg:col-span-5">
-          {mode === "reels" && activeReel ? (
-            <div className="flex w-full flex-col items-center space-y-3">
-              <div className="overflow-hidden rounded-[28px] border-4 border-[#18141F] bg-[#18141F] shadow-xl">
-                <Player
-                  key={`reel-player-${activeReel.id}`}
-                  component={ViralRetentionReel}
-                  inputProps={{ ...activeReel.renderProps, showSafeZone }}
-                  durationInFrames={Math.max(
-                    180,
-                    Math.round(activeReel.renderProps.durationSeconds * activeReel.renderProps.fps),
-                  )}
-                  compositionWidth={1080}
-                  compositionHeight={1920}
-                  fps={activeReel.renderProps.fps}
-                  controls
-                  loop
-                  style={{ width: 324, height: 576 }}
-                />
-              </div>
+          <div className="flex w-full flex-col items-center rounded-[18px] bg-[var(--rf-stage)] px-5 py-6">
+            {mode === "reels" && activeReel ? (
+              <div className="flex w-full flex-col items-center space-y-4">
+                <div className="overflow-hidden rounded-[24px] bg-[#16131C] shadow-[0_24px_56px_rgba(22,19,28,0.22)]">
+                  <Player
+                    key={`reel-player-${activeReel.id}`}
+                    component={ViralRetentionReel}
+                    inputProps={{ ...activeReel.renderProps, showSafeZone }}
+                    durationInFrames={Math.max(
+                      180,
+                      Math.round(activeReel.renderProps.durationSeconds * activeReel.renderProps.fps),
+                    )}
+                    compositionWidth={1080}
+                    compositionHeight={1920}
+                    fps={activeReel.renderProps.fps}
+                    controls
+                    loop
+                    style={{ width: 324, height: 576 }}
+                  />
+                </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <button
-                  onClick={() => setShowSafeZone((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold ${
-                    showSafeZone
-                      ? "border-sky-500 bg-sky-50 text-sky-900"
-                      : "border-[#18141F]/15 bg-white"
-                  }`}
-                >
-                  <Shield className="h-3.5 w-3.5" /> Zona segura 9:16
-                </button>
-                <button
-                  disabled={busyAction !== null}
-                  onClick={() => handleConvertReelToPost(false)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#18141F] bg-[#FFE600] px-3.5 py-1.5 text-xs font-extrabold text-[#18141F]"
-                >
-                  <Layers className="h-3.5 w-3.5" /> Convertir a Carrusel
-                </button>
-                <button
-                  disabled={busyAction !== null}
-                  onClick={() => handleConvertReelToPost(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#18141F]/20 bg-white px-3 py-1.5 text-xs font-bold hover:bg-[#FAF7F2]"
-                >
-                  <ImageIcon className="h-3.5 w-3.5" /> Convertir a Post
-                </button>
-              </div>
-            </div>
-          ) : mode === "posts" && activePost && activeSlide ? (
-            <div className="flex w-full flex-col items-center space-y-3">
-              <div className="overflow-hidden rounded-[24px] border-4 border-[#18141F] bg-white shadow-xl">
-                <Player
-                  key={`post-player-${activePost.id}-${activePost.format}-${activeSlideIdx}`}
-                  component={SocialPostStill}
-                  inputProps={{
-                    id: activePost.id,
-                    brandName: activeBrand.name,
-                    handle: activeBrand.instagramHandle || activeBrand.name,
-                    storeUrl: activeBrand.websiteUrl.replace(/^https?:\/\//, ""),
-                    format: activePost.format,
-                    backgroundTheme: activePost.backgroundTheme,
-                    accentColor: activePost.accentColor,
-                    highlightColor: activePost.highlightColor,
-                    slideIndex: activeSlideIdx,
-                    totalSlides: activePost.slides.length,
-                    slide: activeSlide,
-                  }}
-                  durationInFrames={1}
-                  compositionWidth={1080}
-                  compositionHeight={activePost.format === "1:1" ? 1080 : 1350}
-                  fps={30}
-                  style={{
-                    width: 360,
-                    height: activePost.format === "1:1" ? 360 : 450,
-                  }}
-                />
-              </div>
-
-              {/* Slide selector pills */}
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {activePost.slides.map((s, idx) => (
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
-                    key={s.id}
-                    onClick={() => setActiveSlideIdx(idx)}
-                    className={`rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold ${
-                      idx === activeSlideIdx
-                        ? "border-[#18141F] bg-[#FFE600] text-[#18141F]"
-                        : "border-[#18141F]/10 bg-white text-[#6B6178]"
+                    onClick={() => setShowSafeZone((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold ${
+                      showSafeZone
+                        ? "border-sky-600/40 bg-sky-50 text-sky-900"
+                        : "border-[var(--rf-border)] bg-[var(--rf-surface)] text-[var(--rf-ink)]"
                     }`}
                   >
-                    Lámina {idx + 1} ({s.role})
+                    <Shield className="h-3.5 w-3.5" strokeWidth={1.75} /> Zona segura 9:16
                   </button>
-                ))}
-                <select
-                  value={activePost.format}
-                  onChange={(e) =>
-                    void persistPost({ ...activePost, format: e.target.value as PostFormat })
-                  }
-                  className="rounded-xl border border-[#18141F]/15 bg-white px-2.5 py-1.5 text-xs font-bold"
-                >
-                  <option value="4:5">Vertical 4:5 (1080×1350)</option>
-                  <option value="1:1">Cuadrado 1:1 (1080×1080)</option>
-                </select>
+                  <button
+                    disabled={busyAction !== null}
+                    onClick={() => handleConvertReelToPost(false)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--rf-ink)] px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-45"
+                  >
+                    <Layers className="h-3.5 w-3.5" strokeWidth={1.75} /> Convertir a Carrusel
+                  </button>
+                  <button
+                    disabled={busyAction !== null}
+                    onClick={() => handleConvertReelToPost(true)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--rf-border-strong)] bg-[var(--rf-surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--rf-ink)] hover:bg-[var(--rf-surface-subtle)] disabled:opacity-45"
+                  >
+                    <ImageIcon className="h-3.5 w-3.5" strokeWidth={1.75} /> Convertir a Post
+                  </button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-dashed border-[#18141F]/20 bg-white p-10 text-center text-sm text-[#6B6178]">
-              Crea tu primer Reel o Post desde el panel izquierdo.
-            </div>
-          )}
+            ) : mode === "posts" && activePost && activeSlide ? (
+              <div className="flex w-full flex-col items-center space-y-4">
+                <div className="overflow-hidden rounded-[20px] bg-white shadow-[0_24px_56px_rgba(22,19,28,0.18)]">
+                  <Player
+                    key={`post-player-${activePost.id}-${activePost.format}-${activeSlideIdx}`}
+                    component={SocialPostStill}
+                    inputProps={{
+                      id: activePost.id,
+                      brandName: activeBrand.name,
+                      handle: activeBrand.instagramHandle || activeBrand.name,
+                      storeUrl: activeBrand.websiteUrl.replace(/^https?:\/\//, ""),
+                      format: activePost.format,
+                      backgroundTheme: activePost.backgroundTheme,
+                      artDirection: activePost.artDirection,
+                      accentColor: activePost.accentColor,
+                      highlightColor: activePost.highlightColor,
+                      slideIndex: activeSlideIdx,
+                      totalSlides: activePost.slides.length,
+                      slide: activeSlide,
+                    }}
+                    durationInFrames={1}
+                    compositionWidth={1080}
+                    compositionHeight={activePost.format === "1:1" ? 1080 : 1350}
+                    fps={30}
+                    style={{
+                      width: 360,
+                      height: activePost.format === "1:1" ? 360 : 450,
+                    }}
+                  />
+                </div>
 
-          {/* Render Progress & Download Box */}
-          {activeJob ? (
-            <div className="mt-4 w-full max-w-md rounded-2xl border-2 border-[#18141F]/15 bg-white p-4 shadow-xs">
-              <div className="flex items-center justify-between text-xs font-bold">
-                <span>
-                  {activeJob.status === "done"
-                    ? "Exportación completada"
-                    : activeJob.status === "error"
-                      ? "Error al exportar"
-                      : `Renderizando (${activeJob.status})...`}
-                </span>
-                <span>{activeJob.progress}%</span>
-              </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#FAF7F2]">
-                <div
-                  className={`h-full transition-all ${
-                    activeJob.status === "error" ? "bg-rose-500" : "bg-[#FF3B6B]"
-                  }`}
-                  style={{ width: `${activeJob.progress}%` }}
-                />
-              </div>
-              {activeJob.error ? (
-                <div className="mt-2 text-xs text-rose-700">{activeJob.error}</div>
-              ) : null}
-              {activeJob.outputs.length > 0 ? (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {activeJob.outputs.map((out, i) => (
-                    <a
-                      key={out}
-                      href={out}
-                      download
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#18141F] px-3 py-1.5 text-xs font-bold text-white"
+                {/* Slide Selector */}
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  {activePost.slides.map((s, idx) => (
+                    <button
+                      key={s.id}
+                      onClick={() => setActiveSlideIdx(idx)}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold tabular-nums ${
+                        activeSlideIdx === idx
+                          ? "bg-[var(--rf-ink)] text-white"
+                          : "border border-[var(--rf-border)] bg-[var(--rf-surface)] text-[var(--rf-muted)] hover:text-[var(--rf-ink)]"
+                      }`}
                     >
-                      <Download className="h-3.5 w-3.5" /> Descargar #{i + 1}
-                    </a>
+                      {idx + 1} · {s.role}
+                    </button>
                   ))}
                 </div>
-              ) : null}
-            </div>
-          ) : null}
+
+                {/* Format Switcher */}
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Formato del post"
+                    value={activePost.format}
+                    onChange={(e) => {
+                      const fmt = e.target.value as PostFormat;
+                      void persistPost({ ...activePost, format: fmt });
+                    }}
+                    className="rounded-full border border-[var(--rf-border)] bg-[var(--rf-surface)] px-3.5 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="4:5">Vertical 4:5 (1080×1350)</option>
+                    <option value="1:1">Cuadrado 1:1 (1080×1080)</option>
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <div className="flex h-[480px] w-full flex-col items-center justify-center text-center">
+                <p className="font-display text-base font-bold text-[var(--rf-ink)]">
+                  Tu escenario está listo
+                </p>
+                <p className="mt-1 max-w-xs text-xs text-[var(--rf-muted)]">
+                  Escribe una idea a la izquierda y genera un Reel o Carrusel adaptado automáticamente a {activeBrand.name}.
+                </p>
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* RIGHT COLUMN: Background Switcher, Voice, Beats/Slides Editor & Export */}
-        <section className="space-y-4 lg:col-span-4">
-          {/* 4 Dynamic Background Switcher */}
-          <div className="rounded-2xl border border-[#18141F]/10 bg-white p-4 shadow-xs">
-            <div className="mb-2.5 text-xs font-extrabold uppercase tracking-wide text-[#6B6178]">
-              Estilo de Fondo (cambia al instante)
+        {/* RIGHT INSPECTOR: AI Art Direction + Copy Enhancer + Voice + Export */}
+        <section className="space-y-5 lg:col-span-4">
+          {/* SIGNATURE MOVE: AI-Driven Brand Art Direction (replaces 4 rigid background buttons) */}
+          <div className="space-y-3 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Palette className="h-4 w-4 text-[var(--rf-accent)]" strokeWidth={1.75} />
+                <h2 className="font-display text-sm font-bold text-[var(--rf-ink)]">
+                  Dirección visual IA
+                </h2>
+              </div>
+              <span className="rounded-full bg-[var(--rf-surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--rf-muted)]">
+                {FONT_MOOD_LABELS[currentArtDirection.fontMood]}
+              </span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {BACKGROUND_OPTIONS.map((opt) => {
-                const currentBg =
-                  mode === "reels"
-                    ? activeReel?.renderProps.backgroundTheme
-                    : activePost?.backgroundTheme;
-                const selected = currentBg === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    onClick={() => {
-                      if (mode === "reels" && activeReel) {
-                        void persistReel({
-                          ...activeReel,
-                          renderProps: {
-                            ...activeReel.renderProps,
-                            backgroundTheme: opt.id,
-                          },
-                        });
-                      } else if (mode === "posts" && activePost) {
-                        void persistPost({ ...activePost, backgroundTheme: opt.id });
-                      }
-                    }}
-                    className={`rounded-xl border-2 p-2.5 text-left transition ${
-                      selected
-                        ? "border-[#FF3B6B] bg-[#FFF2F5]"
-                        : "border-[#18141F]/10 bg-[#FAF7F2] hover:border-[#18141F]/30"
-                    }`}
-                  >
-                    <div className="text-xs font-extrabold">{opt.label}</div>
-                    <div className="text-[10px] text-[#6B6178]">{opt.desc}</div>
-                  </button>
-                );
-              })}
+
+            <div className="rounded-[10px] bg-[var(--rf-surface-subtle)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[var(--rf-ink)]">
+                  {currentArtDirection.styleName}
+                </span>
+                <div className="flex items-center gap-1" aria-label="Paleta generada por IA">
+                  {[
+                    currentArtDirection.canvasBg,
+                    currentArtDirection.secondaryBg,
+                    currentArtDirection.accentColor,
+                    currentArtDirection.highlightColor,
+                  ].map((hex, idx) => (
+                    <span
+                      key={`${hex}-${idx}`}
+                      title={hex}
+                      className="h-4 w-4 rounded-full border border-black/15"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+              {currentArtDirection.rationale ? (
+                <p className="mt-1 text-[11px] leading-relaxed text-[var(--rf-muted)]">
+                  {currentArtDirection.rationale}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                value={designPrompt}
+                onChange={(e) => setDesignPrompt(e.target.value)}
+                placeholder="Ej. tono noche editorial, más minimalista, cálido artesanal..."
+                className="flex-1 rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-3 py-2 text-xs"
+              />
+              <button
+                disabled={busyAction !== null || (mode === "reels" ? !activeReel : !activePost)}
+                onClick={handleRedesignArtDirection}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--rf-ink)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-40"
+              >
+                {busyAction === "redesign" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                )}
+                Rediseñar
+              </button>
             </div>
           </div>
 
           {mode === "reels" && activeReel ? (
             <>
-              {/* Voice & Script Box */}
-              <div className="rounded-2xl border border-[#18141F]/10 bg-white p-4 shadow-xs space-y-3">
+              {/* Script & Expressive Voiceover */}
+              <div className="space-y-3 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#6B6178]">
-                    <Mic className="h-3.5 w-3.5 text-[#FF3B6B]" /> Guion y Voz Expresiva
-                  </span>
-                  {activeReel.renderProps.voiceoverSrc ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Voz lista
-                    </span>
-                  ) : null}
+                  <h2 className="inline-flex items-center gap-1.5 font-display text-sm font-bold text-[var(--rf-ink)]">
+                    <Mic className="h-4 w-4 text-[var(--rf-accent)]" strokeWidth={1.75} />
+                    Guion y voz expresiva
+                  </h2>
+                  <button
+                    disabled={busyAction !== null}
+                    onClick={handleEnhanceScript}
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--rf-accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--rf-accent)] hover:bg-[var(--rf-accent)] hover:text-white disabled:opacity-45"
+                  >
+                    {busyAction === "enhance-script" ? (
+                      <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.75} />
+                    ) : (
+                      <Sparkles className="h-3 w-3" strokeWidth={1.75} />
+                    )}
+                    Mejorar guion
+                  </button>
                 </div>
 
                 <textarea
@@ -762,11 +1014,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   value={activeReel.script}
                   onChange={(e) => setActiveReel({ ...activeReel, script: e.target.value })}
                   onBlur={() => void persistReel(activeReel)}
-                  className="w-full rounded-xl border border-[#18141F]/15 bg-[#FAF7F2] p-2.5 text-xs leading-relaxed"
+                  className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] p-2.5 text-xs leading-relaxed"
                 />
 
                 <div className="grid grid-cols-2 gap-2">
                   <select
+                    aria-label="Motor de voz"
                     value={activeReel.voiceProvider}
                     onChange={(e) =>
                       void persistReel({
@@ -774,90 +1027,106 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         voiceProvider: e.target.value as "gemini" | "voicestudio",
                       })
                     }
-                    className="rounded-xl border border-[#18141F]/15 bg-white px-2.5 py-2 text-xs font-bold"
+                    className="rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-2.5 py-2 text-xs font-semibold"
                   >
-                    <option value="gemini">Gemini 3.8 TTS (Nube)</option>
-                    <option value="voicestudio">VoiceStudio (Local)</option>
+                    <option value="gemini">Gemini 3.8 TTS</option>
+                    <option value="voicestudio">VoiceStudio Local</option>
                   </select>
-
-                  {activeReel.voiceProvider === "gemini" ? (
-                    <select
-                      value={activeReel.voiceName}
-                      onChange={(e) =>
-                        void persistReel({ ...activeReel, voiceName: e.target.value })
-                      }
-                      className="rounded-xl border border-[#18141F]/15 bg-white px-2.5 py-2 text-xs font-bold"
-                    >
-                      {GEMINI_VOICES.map((v) => (
-                        <option key={v} value={v}>
-                          Voz: {v}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      value={activeReel.voiceName}
-                      onChange={(e) =>
-                        setActiveReel({ ...activeReel, voiceName: e.target.value })
-                      }
-                      onBlur={() => void persistReel(activeReel)}
-                      placeholder="Nombre voz clonada"
-                      className="rounded-xl border border-[#18141F]/15 px-2.5 py-2 text-xs font-bold"
-                    />
-                  )}
+                  <select
+                    aria-label="Voz"
+                    value={activeReel.voiceName}
+                    onChange={(e) => void persistReel({ ...activeReel, voiceName: e.target.value })}
+                    className="rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-2.5 py-2 text-xs font-semibold"
+                  >
+                    {GEMINI_VOICES.map((v) => (
+                      <option key={v} value={v}>
+                        Voz: {v}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <button
                   disabled={busyAction !== null}
                   onClick={handleGenerateVoice}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#18141F] py-2.5 text-xs font-extrabold text-white hover:opacity-90 disabled:opacity-40"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[var(--rf-ink)] px-4 py-2.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-45"
                 >
                   {busyAction === "voice" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
                   ) : (
-                    <Mic className="h-4 w-4" />
+                    <Mic className="h-4 w-4" strokeWidth={1.75} />
                   )}
-                  Generar Voz + Subtítulos Exactos
+                  Generar voz + subtítulos exactos
                 </button>
               </div>
 
-              {/* Hook & Export */}
-              <div className="rounded-2xl border border-[#18141F]/10 bg-white p-4 shadow-xs space-y-3">
-                <div className="text-xs font-extrabold uppercase tracking-wide text-[#6B6178]">
-                  Caption SEO & Exportación MP4
+              {/* Caption SEO & MP4 Export */}
+              <div className="space-y-3 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-sm font-bold text-[var(--rf-ink)]">
+                    Caption SEO y exportación
+                  </h2>
+                  <button
+                    disabled={busyAction !== null}
+                    onClick={handleEnhanceCaption}
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--rf-accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--rf-accent)] hover:bg-[var(--rf-accent)] hover:text-white disabled:opacity-45"
+                  >
+                    {busyAction === "enhance-caption" ? (
+                      <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.75} />
+                    ) : (
+                      <Sparkles className="h-3 w-3" strokeWidth={1.75} />
+                    )}
+                    Mejorar caption
+                  </button>
                 </div>
+
                 <textarea
                   rows={3}
                   value={activeReel.seoCaption}
                   onChange={(e) => setActiveReel({ ...activeReel, seoCaption: e.target.value })}
                   onBlur={() => void persistReel(activeReel)}
-                  className="w-full rounded-xl border border-[#18141F]/15 bg-[#FAF7F2] p-2.5 text-xs"
+                  className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] p-2.5 text-xs leading-relaxed"
                 />
+
                 <button
                   disabled={activeJob?.status === "rendering" || activeJob?.status === "bundling"}
-                  onClick={handleRenderReel}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF3B6B] py-3 text-sm font-extrabold text-white shadow-sm hover:opacity-95 disabled:opacity-40"
+                  onClick={handleExportReel}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[var(--rf-accent)] px-4 py-2.5 text-xs font-bold text-white hover:bg-[var(--rf-accent-hover)] disabled:opacity-45"
                 >
-                  <Download className="h-4 w-4" /> Exportar Reel MP4 (1080×1920)
+                  <Download className="h-4 w-4" strokeWidth={1.75} /> Exportar Reel MP4 (1080×1920)
                 </button>
+
                 {activeReel.lastRenderedMp4 ? (
                   <a
                     href={activeReel.lastRenderedMp4}
                     download
-                    className="block text-center text-xs font-bold text-[#FF3B6B] underline"
+                    className="block text-center text-xs font-semibold text-[var(--rf-accent)] hover:underline"
                   >
                     Descargar último MP4 renderizado
                   </a>
                 ) : null}
               </div>
             </>
-          ) : null}
-
-          {mode === "posts" && activePost && activeSlide ? (
-            <div className="rounded-2xl border border-[#18141F]/10 bg-white p-4 shadow-xs space-y-3">
-              <div className="text-xs font-extrabold uppercase tracking-wide text-[#6B6178]">
-                Editar Lámina {activeSlideIdx + 1}
+          ) : mode === "posts" && activePost && activeSlide ? (
+            <div className="space-y-3 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-sm font-bold text-[var(--rf-ink)] tabular-nums">
+                  Editar lámina {activeSlideIdx + 1}
+                </h2>
+                <button
+                  disabled={busyAction !== null}
+                  onClick={handleEnhanceSlide}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--rf-accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--rf-accent)] hover:bg-[var(--rf-accent)] hover:text-white disabled:opacity-45"
+                >
+                  {busyAction === "enhance-slide" ? (
+                    <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.75} />
+                  ) : (
+                    <Sparkles className="h-3 w-3" strokeWidth={1.75} />
+                  )}
+                  Mejorar lámina
+                </button>
               </div>
+
               <input
                 value={activeSlide.eyebrow}
                 onChange={(e) => {
@@ -867,8 +1136,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   setActivePost({ ...activePost, slides });
                 }}
                 onBlur={() => void persistPost(activePost)}
-                placeholder="Etiqueta superior"
-                className="w-full rounded-xl border border-[#18141F]/15 bg-[#FAF7F2] px-3 py-2 text-xs font-bold"
+                placeholder="Etiqueta corta"
+                className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-3 py-2 text-xs font-semibold"
               />
               <input
                 value={activeSlide.headline}
@@ -880,7 +1149,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 }}
                 onBlur={() => void persistPost(activePost)}
                 placeholder="Titular principal"
-                className="w-full rounded-xl border border-[#18141F]/15 bg-[#FAF7F2] px-3 py-2 text-sm font-bold"
+                className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-3 py-2 text-xs font-bold"
               />
               <textarea
                 rows={2}
@@ -893,41 +1162,70 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 }}
                 onBlur={() => void persistPost(activePost)}
                 placeholder="Texto de apoyo"
-                className="w-full rounded-xl border border-[#18141F]/15 bg-[#FAF7F2] px-3 py-2 text-xs"
+                className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] p-2.5 text-xs"
               />
               <input
-                value={activeSlide.priceLabel ?? ""}
+                value={activeSlide.priceLabel || ""}
                 onChange={(e) => {
                   const slides = activePost.slides.map((s, idx) =>
-                    idx === activeSlideIdx
-                      ? { ...s, priceLabel: e.target.value || undefined }
-                      : s,
+                    idx === activeSlideIdx ? { ...s, priceLabel: e.target.value || undefined } : s,
                   );
                   setActivePost({ ...activePost, slides });
                 }}
                 onBlur={() => void persistPost(activePost)}
                 placeholder="Precio opcional (ej. $45.000 COP)"
-                className="w-full rounded-xl border border-[#18141F]/15 bg-[#FAF7F2] px-3 py-2 text-xs"
+                className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-3 py-2 text-xs"
               />
 
               <div className="pt-1">
-                <div className="mb-1 text-xs font-bold text-[#6B6178]">Caption del Post</div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="text-xs font-semibold text-[var(--rf-muted)]">
+                    Caption del Post
+                  </label>
+                  <button
+                    disabled={busyAction !== null}
+                    onClick={handleEnhanceCaption}
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--rf-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--rf-accent)] hover:bg-[var(--rf-accent)] hover:text-white disabled:opacity-45"
+                  >
+                    {busyAction === "enhance-caption" ? (
+                      <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.75} />
+                    ) : (
+                      <Sparkles className="h-3 w-3" strokeWidth={1.75} />
+                    )}
+                    Mejorar caption
+                  </button>
+                </div>
                 <textarea
                   rows={3}
                   value={activePost.caption}
                   onChange={(e) => setActivePost({ ...activePost, caption: e.target.value })}
                   onBlur={() => void persistPost(activePost)}
-                  className="w-full rounded-xl border border-[#18141F]/15 bg-[#FAF7F2] p-2.5 text-xs"
+                  className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] p-2.5 text-xs leading-relaxed"
                 />
               </div>
 
               <button
                 disabled={activeJob?.status === "rendering" || activeJob?.status === "bundling"}
-                onClick={handleRenderPost}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF3B6B] py-3 text-sm font-extrabold text-white shadow-sm hover:opacity-95 disabled:opacity-40"
+                onClick={handleExportPost}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[var(--rf-accent)] px-4 py-2.5 text-xs font-bold text-white hover:bg-[var(--rf-accent-hover)] disabled:opacity-45"
               >
-                <Download className="h-4 w-4" /> Exportar {activePost.slides.length} PNG(s) HD
+                <Download className="h-4 w-4" strokeWidth={1.75} /> Exportar {activePost.slides.length} PNG(s) HD
               </button>
+
+              {activePost.renderedPngs.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {activePost.renderedPngs.map((url, idx) => (
+                    <a
+                      key={url}
+                      href={url}
+                      download
+                      className="rounded-full border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-2.5 py-1 text-[11px] font-semibold hover:border-[var(--rf-accent)]"
+                    >
+                      PNG {idx + 1}
+                    </a>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </section>
