@@ -837,13 +837,14 @@ export function createReelForgeServer(options?: {
         const brand = store.getBrand(body.brandId);
         if (!brand) return sendJson(res, 404, { error: "Brand not found" });
 
+        const presetParsed = Scene3DPresetSchema.safeParse(body.preset);
         const recipe = await generateScultaRecipe({
           brand,
           prompt: body.prompt || `Empaque 3D de ${brand.name}`,
+          preferredPreset: presetParsed.success ? presetParsed.data : undefined,
           apiKey: process.env.GEMINI_API_KEY,
           textModel: process.env.GEMINI_TEXT_MODEL,
         });
-        const presetParsed = Scene3DPresetSchema.safeParse(body.preset);
         const scene = buildScene3DProject({
           brand,
           title: recipe.title,

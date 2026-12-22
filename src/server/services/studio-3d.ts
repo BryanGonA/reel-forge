@@ -50,6 +50,7 @@ const ScultaGenSchema = z.object({
 export async function generateScultaRecipe(params: {
   brand: BrandProfile;
   prompt: string;
+  preferredPreset?: Scene3DPreset;
   apiKey?: string;
   textModel?: string;
 }): Promise<{
@@ -62,40 +63,46 @@ export async function generateScultaRecipe(params: {
   const cleanPrompt = params.prompt.trim() || `Empaque 3D de ${params.brand.name}`;
   const lower = cleanPrompt.toLowerCase();
 
-  let fallbackPreset: Scene3DPreset = "bottle-label";
-  let fallbackPipe = [
-    "# Sculta-Pipe: Botella / Envase con bisel superior",
-    "cylinder(r=32, h=140, segments=48)",
-    "  |> fillet(select=top_rim, r=6)",
-    "  |> union(cylinder(r=14, h=28, segments=32) |> translate(z=140))",
-  ].join("\n");
-
-  if (/(botella|envase|frasco|termo|cilindro)/.test(lower)) {
-    fallbackPreset = "bottle-label";
-  } else if (/(caja|box|empaque|regalo|paquete)/.test(lower)) {
-    fallbackPreset = "gift-box";
-    fallbackPipe = [
+  let fallbackPreset: Scene3DPreset = params.preferredPreset ?? "bottle-label";
+  const PIPE_BY_PRESET: Record<Scene3DPreset, string> = {
+    "bottle-label": [
+      "# Sculta-Pipe: Botella / Envase con bisel superior",
+      "cylinder(r=32, h=140, segments=48)",
+      "  |> fillet(select=top_rim, r=6)",
+      "  |> union(cylinder(r=14, h=28, segments=32) |> translate(z=140))",
+    ].join("\n"),
+    "gift-box": [
       "# Sculta-Pipe: Caja de empaque premium con bordes suavizados",
       "box(w=90, d=90, h=95)",
       "  |> fillet(select=vertical_edges, r=8)",
       "  |> fillet(select=top_rim, r=3)",
-    ].join("\n");
-  } else if (/(pedestal|stand|exhibidor|display|trofeo)/.test(lower)) {
-    fallbackPreset = "pedestal-showcase";
-    fallbackPipe = [
+    ].join("\n"),
+    "floating-card": [
+      "# Sculta-Pipe: Tarjeta / Sticker 3D con relieve",
+      "box(w=86, d=8, h=118)",
+      "  |> fillet(select=all_edges, r=3)",
+    ].join("\n"),
+    "pedestal-showcase": [
       "# Sculta-Pipe: Pedestal escalonado de exhibición",
       "cylinder(r=55, h=18, segments=48)",
       "  |> union(cylinder(r=38, h=32, segments=48) |> translate(z=18))",
       "  |> fillet(select=top_rim, r=4)",
-    ].join("\n");
-  } else if (/(tarjeta|sticker|etiqueta|card|badge|placa)/.test(lower)) {
-    fallbackPreset = "floating-card";
-    fallbackPipe = [
-      "# Sculta-Pipe: Tarjeta / Sticker 3D con relieve",
-      "box(w=86, d=8, h=118)",
-      "  |> fillet(select=all_edges, r=3)",
-    ].join("\n");
+    ].join("\n"),
+    "custom-glb": "# Modelo .glb externo cargado en el escenario Three.js",
+  };
+
+  if (!params.preferredPreset) {
+    if (/(botella|envase|frasco|termo|cilindro)/.test(lower)) {
+      fallbackPreset = "bottle-label";
+    } else if (/(caja|box|empaque|regalo|paquete)/.test(lower)) {
+      fallbackPreset = "gift-box";
+    } else if (/(pedestal|stand|exhibidor|display|trofeo)/.test(lower)) {
+      fallbackPreset = "pedestal-showcase";
+    } else if (/(tarjeta|sticker|etiqueta|card|badge|placa)/.test(lower)) {
+      fallbackPreset = "floating-card";
+    }
   }
+  const fallbackPipe = PIPE_BY_PRESET[fallbackPreset];
 
   if (params.apiKey?.trim()) {
     const aiRes = await callGeminiStructuredJson({

@@ -152,6 +152,8 @@ const Studio3DStage: React.FC<{
         : "#FFFFFF";
   const rimLightIntensity = lightingMood === "dramatic-rim" ? 2.4 : 1.1;
 
+  const entranceScale = interpolate(entrance, [0, 1], [0.82, 0.9]);
+
   return (
     <>
       <ambientLight intensity={lightingMood === "dramatic-rim" ? 0.45 : 0.85} />
@@ -162,7 +164,7 @@ const Studio3DStage: React.FC<{
       <group
         position={[0, -0.32 + floatY, 0]}
         rotation={[rotationX, rotationY, 0]}
-        scale={[entrance * 0.88, entrance * 0.88, entrance * 0.88]}
+        scale={[entranceScale, entranceScale, entranceScale]}
       >
         {preset === "custom-glb" && glbScene ? (
           <primitive object={glbScene} />

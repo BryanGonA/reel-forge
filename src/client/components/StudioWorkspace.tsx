@@ -1134,7 +1134,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       value={designPrompt}
                       onChange={(e) => setDesignPrompt(e.target.value)}
                       placeholder="Ej. tono noche editorial, más minimalista..."
-                      className="flex-1 rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-3 py-2 text-xs"
+                      className="min-w-0 flex-1 rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-3 py-2 text-xs"
                     />
                     <button
                       disabled={busyAction !== null || (tool === "reels" ? !activeReel : !activePost)}
