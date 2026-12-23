@@ -1,5 +1,6 @@
 import type {
   ArtDirection,
+  Avatar3DConfig,
   BackgroundTheme,
   BrandAvatar,
   BrandProfile,
@@ -11,6 +12,8 @@ import type {
   Scene3DProject,
   SetupStatus,
   SourceItem,
+  StoryFilmAspect,
+  StoryFilmProject,
   StoryProject,
 } from "../shared/types.ts";
 
@@ -41,7 +44,7 @@ export interface MarketingAdvice {
 
 export interface RenderJob {
   id: string;
-  kind: "reel" | "post" | "story" | "scene3d";
+  kind: "reel" | "post" | "story" | "scene3d" | "storyfilm";
   projectId: string;
   status: "queued" | "bundling" | "rendering" | "done" | "error";
   progress: number;
@@ -171,7 +174,7 @@ export const api = {
 
   redesignArtDirection: (payload: {
     brandId: string;
-    kind: "reel" | "post" | "story" | "scene3d";
+    kind: "reel" | "post" | "story" | "scene3d" | "storyfilm";
     projectId: string;
     instruction?: string;
   }) =>
@@ -181,6 +184,7 @@ export const api = {
       post?: PostProject;
       story?: StoryProject;
       scene?: Scene3DProject;
+      storyFilm?: StoryFilmProject;
     }>("/api/ai/redesign", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -352,6 +356,56 @@ export const api = {
       method: "POST",
     }),
 
+  // --- 3D Video-Stories (Storyboard + Shot Routing + Lip-Sync) ---
+  listStoryFilms: (brandId: string) =>
+    apiJson<{ storyFilms: StoryFilmProject[] }>(
+      `/api/story-films?brandId=${encodeURIComponent(brandId)}`,
+    ),
+
+  generateStoryFilm: (payload: {
+    brandId: string;
+    premise: string;
+    aspectRatio: StoryFilmAspect;
+    angle: MarketingAngle;
+    avatarId?: string;
+  }) =>
+    apiJson<{ storyFilm: StoryFilmProject }>("/api/story-films/generate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateStoryFilm: (filmId: string, patch: Partial<StoryFilmProject>) =>
+    apiJson<{ storyFilm: StoryFilmProject }>(
+      `/api/story-films/${encodeURIComponent(filmId)}`,
+      { method: "PUT", body: JSON.stringify(patch) },
+    ),
+
+  synthesizeStoryFilmVoice: (
+    filmId: string,
+    payload: {
+      provider: "gemini" | "voicestudio";
+      voiceName: string;
+      voiceStyle: string;
+      script: string;
+    },
+  ) =>
+    apiJson<{ storyFilm: StoryFilmProject; durationSeconds: number }>(
+      `/api/story-films/${encodeURIComponent(filmId)}/voice`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+
+  compileShotSculta: (filmId: string, shotId: string, scultaPipeCode: string) =>
+    apiJson<{ ok: boolean; message: string; storyFilm: StoryFilmProject }>(
+      `/api/story-films/${encodeURIComponent(filmId)}/compile-shot-sculta`,
+      { method: "POST", body: JSON.stringify({ shotId, scultaPipeCode }) },
+    ),
+
+  startStoryFilmRender: (filmId: string) =>
+    apiJson<{ job: RenderJob }>(
+      `/api/story-films/${encodeURIComponent(filmId)}/render`,
+      { method: "POST" },
+    ),
+
   // --- Persistent Brand Avatars ---
   listAvatars: (brandId: string) =>
     apiJson<{ avatars: BrandAvatar[] }>(`/api/avatars?brandId=${encodeURIComponent(brandId)}`),
@@ -362,12 +416,19 @@ export const api = {
     role?: string;
     visualPrompt?: string;
     referenceImageUrl?: string;
+    avatar3d?: Avatar3DConfig;
     voiceName?: string;
     voiceStyle?: string;
   }) =>
     apiJson<{ avatar: BrandAvatar }>("/api/avatars", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  updateAvatar: (avatarId: string, patch: Partial<BrandAvatar>) =>
+    apiJson<{ avatar: BrandAvatar }>(`/api/avatars/${encodeURIComponent(avatarId)}`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
     }),
 
   generateAvatarImage: (avatarId: string) =>

@@ -4,15 +4,18 @@ import {
   PostStillPropsSchema,
   ReelRenderPropsSchema,
   Scene3DPropsSchema,
+  StoryFilmRenderPropsSchema,
   StoryStillPropsSchema,
   type PostStillProps,
   type ReelRenderProps,
   type Scene3DProps,
+  type StoryFilmRenderProps,
   type StoryStillProps,
 } from "../shared/types.ts";
 import { Scene3DVideo } from "./Scene3DVideo.tsx";
 import { SocialPostStill } from "./SocialPostStill.tsx";
 import { StoryArcStill } from "./StoryArcStill.tsx";
+import { StoryFilmVideo } from "./StoryFilmVideo.tsx";
 import { ViralRetentionReel } from "./ViralRetentionReel.tsx";
 
 const DEFAULT_REEL_PROPS: ReelRenderProps = {
@@ -140,6 +143,73 @@ const calculateScene3DMetadata: CalculateMetadataFunction<Scene3DProps> = async 
   };
 };
 
+const DEFAULT_STORY_FILM_PROPS: StoryFilmRenderProps = {
+  id: "demo-story-film",
+  brandName: "Demo Studio",
+  handle: "@tu_marca",
+  aspectRatio: "9:16",
+  fps: 30,
+  durationSeconds: 16,
+  avatarName: "Sofi 3D",
+  captions: [],
+  shots: [
+    {
+      id: "shot-1",
+      title: "Gancho narrativo",
+      engine: "avatar-3d",
+      durationSeconds: 4.5,
+      eyebrow: "HISTORIA REAL",
+      onScreenHeadline: "Casi pierdo mi mejor cliente por este detalle",
+      dialogue: "Casi pierdo mi mejor cliente por entregar un pedido sin identidad.",
+      emotion: "surprised",
+      cameraMove: "dolly-in",
+      prop3d: "gift-box",
+      scultaPipeCode: "",
+    },
+    {
+      id: "shot-2",
+      title: "Revelación 3D",
+      engine: "product-3d",
+      durationSeconds: 4,
+      eyebrow: "EL CAMBIO EN 3D",
+      onScreenHeadline: "Un empaque pensado para presumir",
+      dialogue: "Bastó un solo detalle personalizado para cambiar por completo la experiencia.",
+      emotion: "excited",
+      cameraMove: "orbit",
+      prop3d: "bottle",
+      scultaPipeCode: "",
+    },
+    {
+      id: "shot-3",
+      title: "Cierre con personaje",
+      engine: "avatar-3d",
+      durationSeconds: 4,
+      eyebrow: "RESULTADO",
+      onScreenHeadline: "Hoy mis clientes suben cada pedido a redes",
+      dialogue: "Guarda esta historia si quieres que tu marca también sea inolvidable.",
+      emotion: "happy",
+      cameraMove: "close-up",
+      prop3d: "floating-card",
+      scultaPipeCode: "",
+    },
+  ],
+};
+
+const calculateStoryFilmMetadata: CalculateMetadataFunction<StoryFilmRenderProps> = async ({
+  props,
+}) => {
+  const fps = props.fps ?? 30;
+  const totalSec = props.shots.reduce((sum, s) => sum + s.durationSeconds, 0);
+  const isWide = props.aspectRatio === "16:9";
+  return {
+    fps,
+    width: isWide ? 1920 : 1080,
+    height: isWide ? 1080 : 1920,
+    durationInFrames: Math.max(fps * 6, Math.round(Math.max(totalSec, props.durationSeconds) * fps)),
+    defaultOutName: `${props.id}.mp4`,
+  };
+};
+
 export const RemotionRoot: React.FC = () => (
   <>
     <Composition
@@ -180,6 +250,17 @@ export const RemotionRoot: React.FC = () => (
       height={1920}
       defaultProps={DEFAULT_SCENE3D_PROPS}
       calculateMetadata={calculateScene3DMetadata}
+    />
+    <Composition
+      id="StoryFilmVideo"
+      component={StoryFilmVideo}
+      schema={StoryFilmRenderPropsSchema}
+      durationInFrames={Math.round(DEFAULT_STORY_FILM_PROPS.durationSeconds * 30)}
+      fps={30}
+      width={1080}
+      height={1920}
+      defaultProps={DEFAULT_STORY_FILM_PROPS}
+      calculateMetadata={calculateStoryFilmMetadata}
     />
   </>
 );

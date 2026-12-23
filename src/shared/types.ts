@@ -366,7 +366,17 @@ export const Scene3DProjectSchema = z.object({
 });
 export type Scene3DProject = z.infer<typeof Scene3DProjectSchema>;
 
-// --- Persistent Brand Avatars (Character Bible) ---
+// --- Persistent Brand Avatars (2D + Stylized 3D / Custom .glb) ---
+export const Avatar3DConfigSchema = z.object({
+  skinColor: z.string().default("#F2C4A2"),
+  hairColor: z.string().default("#2A1E1B"),
+  outfitColor: z.string().default("#E63956"),
+  accentColor: z.string().default("#F5C451"),
+  accessory: z.enum(["none", "glasses", "cap", "headphones", "crown"]).default("glasses"),
+  customGlbUrl: z.string().optional(),
+});
+export type Avatar3DConfig = z.infer<typeof Avatar3DConfigSchema>;
+
 export const BrandAvatarSchema = z.object({
   id: z.string().min(1),
   brandId: z.string().min(1),
@@ -374,12 +384,103 @@ export const BrandAvatarSchema = z.object({
   role: z.string().default("Presentador de marca"),
   visualPrompt: z.string().default(""),
   referenceImageUrl: z.string().default(""),
+  avatar3d: Avatar3DConfigSchema.optional(),
   voiceName: z.string().default("Zephyr"),
   voiceStyle: z.string().default(""),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type BrandAvatar = z.infer<typeof BrandAvatarSchema>;
+
+// --- 3D Video-Stories / Storyboard with Shot Routing (AI Motion Studio architecture) ---
+export const StoryShotEngineSchema = z.enum(["avatar-3d", "product-3d", "motion-title"]);
+export type StoryShotEngine = z.infer<typeof StoryShotEngineSchema>;
+
+export const AvatarEmotionSchema = z.enum([
+  "happy",
+  "excited",
+  "surprised",
+  "thinking",
+  "confident",
+]);
+export type AvatarEmotion = z.infer<typeof AvatarEmotionSchema>;
+
+export const StoryCameraMoveSchema = z.enum([
+  "close-up",
+  "orbit",
+  "dolly-in",
+  "wide-stage",
+  "hero-sweep",
+]);
+export type StoryCameraMove = z.infer<typeof StoryCameraMoveSchema>;
+
+export const StoryProp3DSchema = z.enum([
+  "none",
+  "bottle",
+  "gift-box",
+  "floating-card",
+  "sculta-glb",
+]);
+export type StoryProp3D = z.infer<typeof StoryProp3DSchema>;
+
+export const StoryFilmShotSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  engine: StoryShotEngineSchema.default("avatar-3d"),
+  durationSeconds: z.number().min(2).max(12).default(4),
+  dialogue: z.string().default(""),
+  onScreenHeadline: z.string().default(""),
+  eyebrow: z.string().default(""),
+  emotion: AvatarEmotionSchema.default("confident"),
+  cameraMove: StoryCameraMoveSchema.default("dolly-in"),
+  prop3d: StoryProp3DSchema.default("gift-box"),
+  scultaPipeCode: z.string().default(""),
+  glbSrc: z.string().optional(),
+  textureImageSrc: z.string().optional(),
+});
+export type StoryFilmShot = z.infer<typeof StoryFilmShotSchema>;
+
+export const StoryFilmAspectSchema = z.enum(["9:16", "16:9"]);
+export type StoryFilmAspect = z.infer<typeof StoryFilmAspectSchema>;
+
+export const StoryFilmRenderPropsSchema = z.object({
+  id: z.string().min(1),
+  brandName: z.string().default("ReelForge"),
+  handle: z.string().default(""),
+  aspectRatio: StoryFilmAspectSchema.default("9:16"),
+  fps: z.number().int().min(24).max(60).default(30),
+  durationSeconds: z.number().min(6).max(60).default(16),
+  artDirection: ArtDirectionSchema.optional(),
+  avatar3d: Avatar3DConfigSchema.optional(),
+  avatarName: z.string().default("Presentador"),
+  shots: z.array(StoryFilmShotSchema).min(1).max(8),
+  captions: z.array(CaptionTokenSchema).default([]),
+  voiceoverSrc: z.string().optional(),
+  musicSrc: z.string().optional(),
+  assetBaseUrl: z.string().optional(),
+});
+export type StoryFilmRenderProps = z.infer<typeof StoryFilmRenderPropsSchema>;
+
+export const StoryFilmProjectSchema = z.object({
+  id: z.string().min(1),
+  brandId: z.string().min(1),
+  title: z.string().min(1),
+  premise: z.string().default(""),
+  aspectRatio: StoryFilmAspectSchema.default("9:16"),
+  marketingAngle: MarketingAngleSchema.default("curiosity-gap"),
+  marketingRationale: z.string().default(""),
+  avatarId: z.string().optional(),
+  fullScript: z.string().default(""),
+  voiceProvider: z.enum(["gemini", "voicestudio"]).default("gemini"),
+  voiceName: z.string().default("Zephyr"),
+  voiceStyle: z.string().default(""),
+  seoCaption: z.string().default(""),
+  renderProps: StoryFilmRenderPropsSchema,
+  lastRenderedMp4: z.string().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type StoryFilmProject = z.infer<typeof StoryFilmProjectSchema>;
 
 export interface SetupStatus {
   nodeVersion: string;

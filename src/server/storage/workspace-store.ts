@@ -15,12 +15,14 @@ import {
   PostProjectSchema,
   ReelProjectSchema,
   Scene3DProjectSchema,
+  StoryFilmProjectSchema,
   StoryProjectSchema,
   type BrandAvatar,
   type BrandProfile,
   type PostProject,
   type ReelProject,
   type Scene3DProject,
+  type StoryFilmProject,
   type StoryProject,
 } from "../../shared/types.ts";
 
@@ -48,6 +50,7 @@ export class WorkspaceStore {
   private readonly reelsDir: string;
   private readonly postsDir: string;
   private readonly storiesDir: string;
+  private readonly storyFilmsDir: string;
   private readonly scenes3dDir: string;
   private readonly avatarsDir: string;
   readonly uploadsDir: string;
@@ -60,6 +63,7 @@ export class WorkspaceStore {
     this.reelsDir = path.join(this.workspaceDir, "reels");
     this.postsDir = path.join(this.workspaceDir, "posts");
     this.storiesDir = path.join(this.workspaceDir, "stories");
+    this.storyFilmsDir = path.join(this.workspaceDir, "storyfilms");
     this.scenes3dDir = path.join(this.workspaceDir, "scenes3d");
     this.avatarsDir = path.join(this.workspaceDir, "avatars");
     this.uploadsDir = path.join(this.workspaceDir, "uploads");
@@ -72,6 +76,7 @@ export class WorkspaceStore {
       this.reelsDir,
       this.postsDir,
       this.storiesDir,
+      this.storyFilmsDir,
       this.scenes3dDir,
       this.avatarsDir,
       this.uploadsDir,
@@ -276,6 +281,40 @@ export class WorkspaceStore {
     });
     const safeId = this.assertId(parsed.id);
     this.writeJsonAtomic(path.join(this.storiesDir, `${safeId}.json`), parsed);
+    return parsed;
+  }
+
+  // --- 3D Video-Stories (Storyboard + Shot Routing) ---
+  listStoryFilms(brandId?: string): StoryFilmProject[] {
+    const files = readdirSync(this.storyFilmsDir).filter((f) => f.endsWith(".json"));
+    const items: StoryFilmProject[] = [];
+    for (const file of files) {
+      try {
+        const parsed = StoryFilmProjectSchema.parse(
+          JSON.parse(readFileSync(path.join(this.storyFilmsDir, file), "utf8")),
+        );
+        if (!brandId || parsed.brandId === brandId) items.push(parsed);
+      } catch {
+        // Skip invalid files
+      }
+    }
+    return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  getStoryFilm(id: string): StoryFilmProject | null {
+    const safeId = this.assertId(id);
+    const filePath = path.join(this.storyFilmsDir, `${safeId}.json`);
+    if (!existsSync(filePath)) return null;
+    return StoryFilmProjectSchema.parse(JSON.parse(readFileSync(filePath, "utf8")));
+  }
+
+  saveStoryFilm(film: StoryFilmProject): StoryFilmProject {
+    const parsed = StoryFilmProjectSchema.parse({
+      ...film,
+      updatedAt: new Date().toISOString(),
+    });
+    const safeId = this.assertId(parsed.id);
+    this.writeJsonAtomic(path.join(this.storyFilmsDir, `${safeId}.json`), parsed);
     return parsed;
   }
 

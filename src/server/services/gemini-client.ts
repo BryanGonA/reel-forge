@@ -34,7 +34,13 @@ function classifyGeminiError(message: string): {
       summary: "Los modelos de Gemini tienen alta demanda temporal (503).",
     };
   }
-  if (lower.includes("401") || lower.includes("403") || lower.includes("api key")) {
+  if (
+    lower.includes("401") ||
+    lower.includes("403") ||
+    lower.includes("api key") ||
+    lower.includes("api_key_invalid") ||
+    lower.includes("unauthorized")
+  ) {
     return {
       kind: "auth",
       summary: "API Key de Gemini rechazada o sin permisos.",

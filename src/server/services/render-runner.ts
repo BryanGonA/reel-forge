@@ -8,6 +8,7 @@ import type {
   PostStillProps,
   ReelProject,
   Scene3DProject,
+  StoryFilmProject,
   StoryProject,
   StoryStillProps,
 } from "../../shared/types.ts";
@@ -15,7 +16,7 @@ import type { WorkspaceStore } from "../storage/workspace-store.ts";
 
 export interface RenderJobState {
   id: string;
-  kind: "reel" | "post" | "story" | "scene3d";
+  kind: "reel" | "post" | "story" | "scene3d" | "storyfilm";
   projectId: string;
   status: "queued" | "bundling" | "rendering" | "done" | "error";
   progress: number;
@@ -338,6 +339,78 @@ export class RenderRunner {
         job.status = "done";
         job.progress = 100;
         job.outputs = [`/workspace-files/${mp4Rel}`];
+      } catch (error) {
+        job.status = "error";
+        job.error = error instanceof Error ? error.message : String(error);
+      }
+    })();
+
+    return job;
+  }
+
+  startStoryFilmRender(film: StoryFilmProject): RenderJobState {
+    const jobId = `job-${crypto.randomUUID().slice(0, 10)}`;
+    const job: RenderJobState = {
+      id: jobId,
+      kind: "storyfilm",
+      projectId: film.id,
+      status: "bundling",
+      progress: 5,
+      outputs: [],
+    };
+    this.jobs.set(jobId, job);
+
+    void (async () => {
+      try {
+        const serveUrl = await this.ensureBundle();
+        job.status = "rendering";
+        job.progress = 12;
+
+        const inputProps = {
+          ...film.renderProps,
+          assetBaseUrl: this.apiBaseUrl,
+        };
+
+        const composition = await selectComposition({
+          serveUrl,
+          id: "StoryFilmVideo",
+          inputProps,
+          chromeMode: "chrome-for-testing",
+          chromiumOptions: { gl: "angle" },
+        });
+
+        const mp4Rel = `renders/${film.id}.mp4`;
+        const mp4Path = this.store.resolveSafeFilePath(mp4Rel);
+
+        await renderMedia({
+          composition,
+          serveUrl,
+          codec: "h264",
+          outputLocation: mp4Path,
+          inputProps,
+          chromeMode: "chrome-for-testing",
+          chromiumOptions: { gl: "angle" },
+          onProgress: ({ progress }) => {
+            job.progress = Math.min(98, Math.max(15, Math.round(15 + progress * 83)));
+          },
+        });
+
+        const captionRel = `renders/${film.id}.caption.txt`;
+        writeFileSync(
+          this.store.resolveSafeFilePath(captionRel),
+          film.seoCaption || film.title,
+          "utf8",
+        );
+
+        const latestFilm = this.store.getStoryFilm(film.id) ?? film;
+        this.store.saveStoryFilm({
+          ...latestFilm,
+          lastRenderedMp4: `/workspace-files/${mp4Rel}`,
+        });
+
+        job.status = "done";
+        job.progress = 100;
+        job.outputs = [`/workspace-files/${mp4Rel}`, `/workspace-files/${captionRel}`];
       } catch (error) {
         job.status = "error";
         job.error = error instanceof Error ? error.message : String(error);

@@ -12,6 +12,8 @@ import {
   ReelProjectSchema,
   Scene3DPresetSchema,
   Scene3DProjectSchema,
+  StoryFilmAspectSchema,
+  StoryFilmProjectSchema,
   StoryProjectSchema,
 } from "../shared/types.ts";
 import { mapSurfaceToLegacyTheme } from "../shared/art-direction.ts";
@@ -31,6 +33,10 @@ import {
   compileScultaPipeToGlb,
   generateScultaRecipe,
 } from "./services/studio-3d.ts";
+import {
+  buildDefaultAvatar3D,
+  generateStoryFilmProject,
+} from "./services/story-film-director.ts";
 import { runBrandOnboardingTurn, type OnboardingMessage } from "./services/onboarding-agent.ts";
 import { RenderRunner } from "./services/render-runner.ts";
 import {
@@ -605,7 +611,7 @@ export function createReelForgeServer(options?: {
       if (pathname === "/api/ai/redesign" && method === "POST") {
         const body = await readJsonBody<{
           brandId?: string;
-          kind?: "reel" | "post" | "story" | "scene3d";
+          kind?: "reel" | "post" | "story" | "scene3d" | "storyfilm";
           projectId?: string;
           instruction?: string;
         }>(req);
@@ -615,10 +621,11 @@ export function createReelForgeServer(options?: {
           (body.kind !== "reel" &&
             body.kind !== "post" &&
             body.kind !== "story" &&
-            body.kind !== "scene3d")
+            body.kind !== "scene3d" &&
+            body.kind !== "storyfilm")
         ) {
           return sendJson(res, 400, {
-            error: "brandId, projectId, and kind (reel|post|story|scene3d) are required",
+            error: "brandId, projectId, and kind (reel|post|story|scene3d|storyfilm) are required",
           });
         }
         const brand = store.getBrand(body.brandId);
@@ -684,6 +691,27 @@ export function createReelForgeServer(options?: {
             renderProps: { ...scene.renderProps, artDirection },
           });
           sendJson(res, 200, { artDirection, scene: updated });
+          return;
+        }
+
+        if (body.kind === "storyfilm") {
+          const film = store.getStoryFilm(body.projectId);
+          if (!film) return sendJson(res, 404, { error: "StoryFilm not found" });
+          const artDirection = await designArtDirectionWithAI({
+            brand,
+            topic: film.title,
+            instruction: body.instruction,
+            previousSurface: film.renderProps.artDirection?.surfaceStyle,
+            allowRealVideo: false,
+            apiKey: process.env.GEMINI_API_KEY,
+            textModel: process.env.GEMINI_TEXT_MODEL,
+          });
+          const latestFilm = store.getStoryFilm(film.id) ?? film;
+          const updated = store.saveStoryFilm({
+            ...latestFilm,
+            renderProps: { ...latestFilm.renderProps, artDirection },
+          });
+          sendJson(res, 200, { artDirection, storyFilm: updated });
           return;
         }
 
@@ -956,6 +984,19 @@ export function createReelForgeServer(options?: {
         const avatar = store.getAvatar(avatarId);
         if (!avatar) return sendJson(res, 404, { error: "Avatar not found" });
 
+        if (!action && method === "PUT") {
+          const patch = await readJsonBody<Record<string, unknown>>(req);
+          const updated = store.saveAvatar(
+            BrandAvatarSchema.parse({
+              ...avatar,
+              ...patch,
+              id: avatarId,
+              brandId: avatar.brandId,
+            }),
+          );
+          sendJson(res, 200, { avatar: updated });
+          return;
+        }
         if (!action && method === "DELETE") {
           store.deleteAvatar(avatarId);
           sendJson(res, 200, { ok: true });
@@ -991,6 +1032,212 @@ export function createReelForgeServer(options?: {
             referenceImageUrl: `/workspace-files/${imgRel}`,
           });
           sendJson(res, 200, { ok: true, message: result.message, avatar: updated });
+          return;
+        }
+      }
+
+      // --- 3D Video-Stories (Storyboard + Shot Routing + 3D Avatar Lip-Sync) ---
+      if (pathname === "/api/story-films" && method === "GET") {
+        const brandId = url.searchParams.get("brandId") || undefined;
+        sendJson(res, 200, { storyFilms: store.listStoryFilms(brandId) });
+        return;
+      }
+
+      if (pathname === "/api/story-films/generate" && method === "POST") {
+        const body = await readJsonBody<{
+          brandId?: string;
+          premise?: string;
+          aspectRatio?: string;
+          angle?: string;
+          avatarId?: string;
+        }>(req);
+        if (!body.brandId) return sendJson(res, 400, { error: "brandId is required" });
+        const brand = store.getBrand(body.brandId);
+        if (!brand) return sendJson(res, 404, { error: "Brand not found" });
+        const aspectParsed = StoryFilmAspectSchema.safeParse(body.aspectRatio);
+        const angleParsed = MarketingAngleSchema.safeParse(body.angle);
+        const avatar = body.avatarId ? store.getAvatar(body.avatarId) : null;
+
+        const storyFilm = await generateStoryFilmProject({
+          brand,
+          premise: body.premise || brand.tagline || brand.name,
+          aspectRatio: aspectParsed.success ? aspectParsed.data : "9:16",
+          angle: angleParsed.success ? angleParsed.data : "curiosity-gap",
+          avatar,
+          apiKey: process.env.GEMINI_API_KEY,
+          textModel: process.env.GEMINI_TEXT_MODEL,
+        });
+        store.saveStoryFilm(storyFilm);
+        sendJson(res, 201, { storyFilm });
+        return;
+      }
+
+      const storyFilmMatch =
+        /^\/api\/story-films\/([a-zA-Z0-9_-]+)(?:\/(voice|render|compile-shot-sculta))?$/.exec(
+          pathname,
+        );
+      if (storyFilmMatch?.[1]) {
+        const filmId = storyFilmMatch[1];
+        const action = storyFilmMatch[2];
+        const film = store.getStoryFilm(filmId);
+        if (!film) return sendJson(res, 404, { error: "StoryFilm not found" });
+
+        if (!action && method === "PUT") {
+          const patch = await readJsonBody<Record<string, unknown>>(req);
+          const candidate = {
+            ...film,
+            ...patch,
+            id: filmId,
+            brandId: film.brandId,
+          };
+          // Keep renderProps duration synced with shot durations and avatar synced if avatarId changed
+          if (candidate.renderProps && Array.isArray((candidate.renderProps as { shots?: unknown[] }).shots)) {
+            const rp = candidate.renderProps as typeof film.renderProps;
+            const totalDur = Math.max(
+              6,
+              Math.min(
+                60,
+                Number(rp.shots.reduce((sum, s) => sum + Number(s.durationSeconds || 4), 0).toFixed(2)),
+              ),
+            );
+            rp.durationSeconds = totalDur;
+            rp.aspectRatio = (candidate.aspectRatio as typeof rp.aspectRatio) || rp.aspectRatio;
+            if (typeof candidate.avatarId === "string" && candidate.avatarId) {
+              const av = store.getAvatar(candidate.avatarId);
+              const brand = store.getBrand(film.brandId);
+              if (av && brand) {
+                rp.avatar3d = buildDefaultAvatar3D(brand, av);
+                rp.avatarName = av.name;
+              }
+            }
+          }
+          const updated = store.saveStoryFilm(StoryFilmProjectSchema.parse(candidate));
+          sendJson(res, 200, { storyFilm: updated });
+          return;
+        }
+
+        if (action === "voice" && method === "POST") {
+          const body = await readJsonBody<{
+            provider?: "gemini" | "voicestudio";
+            voiceName?: string;
+            voiceStyle?: string;
+            script?: string;
+          }>(req);
+          const brand = store.getBrand(film.brandId);
+          const scriptToSpeak =
+            body.script?.trim() ||
+            film.renderProps.shots
+              .map((s) => s.dialogue.trim())
+              .filter(Boolean)
+              .join(" <short pause> ") ||
+            film.fullScript;
+          const provider = body.provider || film.voiceProvider;
+          const voiceName = body.voiceName?.trim() || film.voiceName || "Zephyr";
+          const voiceStyle = body.voiceStyle?.trim() || film.voiceStyle;
+
+          const audioRel = `audio/${film.id}-${Date.now()}.wav`;
+          const audioFullPath = store.resolveSafeFilePath(audioRel);
+
+          const synth = await synthesizeVoiceAndCaptions({
+            provider,
+            script: scriptToSpeak,
+            voiceName,
+            voiceStyle,
+            language: brand?.voiceLanguage || "es-CO",
+            brandVocabulary: [
+              brand?.name || "",
+              ...(brand?.sources.map((s) => s.title) ?? []),
+            ].filter(Boolean),
+            outputPath: audioFullPath,
+            geminiApiKey: process.env.GEMINI_API_KEY,
+            geminiTtsModel: process.env.GEMINI_TTS_MODEL,
+            voiceStudioUrl: process.env.VOICESTUDIO_URL,
+            voiceStudioApiKey: process.env.OMNIVOICE_API_KEY,
+          });
+
+          const latestFilm = store.getStoryFilm(film.id) ?? film;
+          const targetTotal = Math.max(6, Math.min(60, Number((synth.durationSeconds + 0.3).toFixed(2))));
+          const oldTotal = Math.max(
+            1,
+            latestFilm.renderProps.shots.reduce((sum, s) => sum + s.durationSeconds, 0),
+          );
+          const rescaledShots = latestFilm.renderProps.shots.map((s) => ({
+            ...s,
+            durationSeconds: Math.max(
+              2,
+              Math.min(12, Number(((s.durationSeconds / oldTotal) * targetTotal).toFixed(2))),
+            ),
+          }));
+          const finalTotal = Math.max(
+            6,
+            Math.min(60, Number(rescaledShots.reduce((sum, s) => sum + s.durationSeconds, 0).toFixed(2))),
+          );
+
+          const updated = store.saveStoryFilm({
+            ...latestFilm,
+            fullScript: scriptToSpeak,
+            voiceProvider: provider,
+            voiceName,
+            voiceStyle,
+            renderProps: {
+              ...latestFilm.renderProps,
+              durationSeconds: finalTotal,
+              shots: rescaledShots,
+              voiceoverSrc: `/workspace-files/${audioRel}`,
+              captions: synth.captions,
+            },
+          });
+
+          sendJson(res, 200, { storyFilm: updated, durationSeconds: finalTotal });
+          return;
+        }
+
+        if (action === "compile-shot-sculta" && method === "POST") {
+          const body = await readJsonBody<{ shotId?: string; scultaPipeCode?: string }>(req);
+          const targetShot = film.renderProps.shots.find((s) => s.id === body.shotId);
+          if (!targetShot) {
+            return sendJson(res, 404, { error: "Shot not found in StoryFilm." });
+          }
+          const brand = store.getBrand(film.brandId);
+          const code = body.scultaPipeCode?.trim() || targetShot.scultaPipeCode;
+          const safeSlug = slugifyName(brand?.slug || "general");
+          const safeShot = slugifyName(targetShot.id);
+          const glbRel = `uploads/${safeSlug}/models/${film.id}-${safeShot}-${Date.now()}.glb`;
+          const glbFullPath = store.resolveSafeFilePath(glbRel);
+          const compiled = await compileScultaPipeToGlb({
+            scultaPipeCode: code,
+            tempDir: path.join(store.uploadsDir, ".sculta-tmp"),
+            outputGlbPath: glbFullPath,
+          });
+          if (!compiled.ok) {
+            sendJson(res, 400, compiled);
+            return;
+          }
+          const latestFilm = store.getStoryFilm(film.id) ?? film;
+          const updatedShots = latestFilm.renderProps.shots.map((s) =>
+            s.id === targetShot.id
+              ? {
+                  ...s,
+                  prop3d: "sculta-glb" as const,
+                  scultaPipeCode: code,
+                  glbSrc: `/workspace-files/${glbRel}`,
+                }
+              : s,
+          );
+          const updated = store.saveStoryFilm({
+            ...latestFilm,
+            renderProps: {
+              ...latestFilm.renderProps,
+              shots: updatedShots,
+            },
+          });
+          sendJson(res, 200, { ok: true, message: compiled.message, storyFilm: updated });
+          return;
+        }
+
+        if (action === "render" && method === "POST") {
+          const job = renderer.startStoryFilmRender(film);
+          sendJson(res, 202, { job });
           return;
         }
       }

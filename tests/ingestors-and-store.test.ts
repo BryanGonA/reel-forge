@@ -398,7 +398,7 @@ describe("Local HTTP Server API smoke & security checks", () => {
       expect(glbServed.headers.get("content-type")).toBe("model/gltf-binary");
       expect(glbServed.headers.get("content-security-policy")).toContain("sandbox");
 
-      // Create & delete Persistent Avatar
+      // Create, update 3D appearance & delete Persistent Avatar
       const avRes = await fetch(`${base}/api/avatars`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
@@ -407,10 +407,107 @@ describe("Local HTTP Server API smoke & security checks", () => {
           name: "Sofi",
           role: "Host",
           visualPrompt: "Ilustración editorial vibrante",
+          avatar3d: {
+            skinColor: "#F2C4A2",
+            hairColor: "#241916",
+            outfitColor: "#E63956",
+            accentColor: "#F5C451",
+            accessory: "glasses",
+          },
         }),
       });
       expect(avRes.status).toBe(201);
-      const av = (await avRes.json()) as { avatar: { id: string } };
+      const av = (await avRes.json()) as {
+        avatar: { id: string; avatar3d?: { accessory: string } };
+      };
+      expect(av.avatar.avatar3d?.accessory).toBe("glasses");
+
+      const avPut = await fetch(`${base}/api/avatars/${av.avatar.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
+        body: JSON.stringify({
+          avatar3d: {
+            skinColor: "#F2C4A2",
+            hairColor: "#241916",
+            outfitColor: "#141210",
+            accentColor: "#F5C451",
+            accessory: "headphones",
+          },
+        }),
+      });
+      expect(avPut.status).toBe(200);
+      const avUpdated = (await avPut.json()) as {
+        avatar: { avatar3d?: { accessory: string; outfitColor: string } };
+      };
+      expect(avUpdated.avatar.avatar3d?.accessory).toBe("headphones");
+      expect(avUpdated.avatar.avatar3d?.outfitColor).toBe("#141210");
+
+      // 5d. 3D Video-Stories (StoryFilm with Shot Routing + 3D Avatar + AI Redesign)
+      const sfGenRes = await fetch(`${base}/api/story-films/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
+        body: JSON.stringify({
+          brandId,
+          premise: "Cómo un empaque con stickers 3D convierte un pedido en viral",
+          aspectRatio: "9:16",
+          angle: "curiosity-gap",
+          avatarId: av.avatar.id,
+        }),
+      });
+      expect(sfGenRes.status).toBe(201);
+      const sfGen = (await sfGenRes.json()) as {
+        storyFilm: {
+          id: string;
+          renderProps: {
+            avatarName: string;
+            avatar3d?: { accessory: string };
+            shots: Array<{ id: string; engine: string; durationSeconds: number }>;
+            durationSeconds: number;
+          };
+        };
+      };
+      expect(sfGen.storyFilm.renderProps.avatarName).toBe("Sofi");
+      expect(sfGen.storyFilm.renderProps.avatar3d?.accessory).toBe("headphones");
+      expect(sfGen.storyFilm.renderProps.shots.length).toBeGreaterThanOrEqual(3);
+
+      const sfUpdateRes = await fetch(`${base}/api/story-films/${sfGen.storyFilm.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
+        body: JSON.stringify({
+          aspectRatio: "16:9",
+          renderProps: {
+            ...sfGen.storyFilm.renderProps,
+            shots: sfGen.storyFilm.renderProps.shots.map((s, idx) =>
+              idx === 0 ? { ...s, durationSeconds: 5 } : s,
+            ),
+          },
+        }),
+      });
+      expect(sfUpdateRes.status).toBe(200);
+      const sfUpdated = (await sfUpdateRes.json()) as {
+        storyFilm: { aspectRatio: string; renderProps: { shots: Array<{ durationSeconds: number }> } };
+      };
+      expect(sfUpdated.storyFilm.aspectRatio).toBe("16:9");
+      expect(sfUpdated.storyFilm.renderProps.shots[0]!.durationSeconds).toBe(5);
+
+      const sfRedesignRes = await fetch(`${base}/api/ai/redesign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
+        body: JSON.stringify({
+          brandId,
+          kind: "storyfilm",
+          projectId: sfGen.storyFilm.id,
+          instruction: "estilo cinematográfico cálido",
+        }),
+      });
+      expect(sfRedesignRes.status).toBe(200);
+      const sfRedesigned = (await sfRedesignRes.json()) as {
+        artDirection: { styleName: string };
+        storyFilm: { id: string };
+      };
+      expect(sfRedesigned.storyFilm.id).toBe(sfGen.storyFilm.id);
+      expect(sfRedesigned.artDirection.styleName.length).toBeGreaterThan(2);
+
       const delAv = await fetch(`${base}/api/avatars/${av.avatar.id}`, {
         method: "DELETE",
         headers: { "X-ReelForge-Client": "1" },
@@ -492,5 +589,5 @@ describe("Local HTTP Server API smoke & security checks", () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-  });
+  }, 15_000);
 });
