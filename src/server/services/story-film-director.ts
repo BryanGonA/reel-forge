@@ -251,6 +251,9 @@ export async function generateStoryFilmProject(params: {
           prop3d: s.prop3d,
           scultaPipeCode: s.scultaPipeCode?.trim() || defaultScultaPropRecipe(s.prop3d),
           textureImageSrc: images[idx % Math.max(1, images.length)],
+          aiVideoPrompt: `${s.onScreenHeadline || s.title}. Cinematic studio shot for ${params.brand.name}, clean lighting, smooth camera movement.`,
+          aiVideoQuality: "720p",
+          aiVideoMuted: true,
         };
       })
     : [
@@ -267,6 +270,9 @@ export async function generateStoryFilmProject(params: {
           prop3d: defaultProp,
           scultaPipeCode: defaultScultaPropRecipe(defaultProp),
           textureImageSrc: images[0],
+          aiVideoPrompt: `Cinematic close-up of a custom branded package from ${params.brand.name} opening on a clean studio desk, warm directional light, no text.`,
+          aiVideoQuality: "720p",
+          aiVideoMuted: true,
         },
         {
           id: "shot-2",
@@ -282,6 +288,9 @@ export async function generateStoryFilmProject(params: {
           prop3d: "none",
           scultaPipeCode: "",
           textureImageSrc: images[1] ?? images[0],
+          aiVideoPrompt: `Moody editorial shot contrasting an unbranded plain box with a vibrant custom design studio desk, smooth slow dolly-in.`,
+          aiVideoQuality: "720p",
+          aiVideoMuted: true,
         },
         {
           id: "shot-3",
@@ -297,6 +306,9 @@ export async function generateStoryFilmProject(params: {
           prop3d: defaultProp,
           scultaPipeCode: defaultScultaPropRecipe(defaultProp),
           textureImageSrc: images[0],
+          aiVideoPrompt: `Macro hero orbit shot of ${cleanPremise}, tactile luxury packaging textures, golden rim light, crisp shallow depth of field.`,
+          aiVideoQuality: "720p",
+          aiVideoMuted: true,
         },
         {
           id: "shot-4",
@@ -311,6 +323,9 @@ export async function generateStoryFilmProject(params: {
           prop3d: defaultProp,
           scultaPipeCode: defaultScultaPropRecipe(defaultProp),
           textureImageSrc: images[0],
+          aiVideoPrompt: `Bright upbeat lifestyle closing shot of hands holding a finished custom order from ${params.brand.name}, natural sunlight, gentle smile.`,
+          aiVideoQuality: "720p",
+          aiVideoMuted: true,
         },
       ];
 

@@ -1,4 +1,5 @@
 import type {
+  AiVideoQuality,
   ArtDirection,
   Avatar3DConfig,
   BackgroundTheme,
@@ -399,6 +400,27 @@ export const api = {
       `/api/story-films/${encodeURIComponent(filmId)}/compile-shot-sculta`,
       { method: "POST", body: JSON.stringify({ shotId, scultaPipeCode }) },
     ),
+
+  generateShotVideo: (
+    filmId: string,
+    payload: {
+      shotId: string;
+      prompt: string;
+      quality: AiVideoQuality;
+      durationSeconds: number;
+      firstFrameUrl?: string;
+      lastFrameUrl?: string;
+    },
+  ) =>
+    apiJson<{
+      ok: boolean;
+      message: string;
+      estimatedUsd: number;
+      storyFilm: StoryFilmProject;
+    }>(`/api/story-films/${encodeURIComponent(filmId)}/generate-shot-video`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   startStoryFilmRender: (filmId: string) =>
     apiJson<{ job: RenderJob }>(

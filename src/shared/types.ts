@@ -392,9 +392,12 @@ export const BrandAvatarSchema = z.object({
 });
 export type BrandAvatar = z.infer<typeof BrandAvatarSchema>;
 
-// --- 3D Video-Stories / Storyboard with Shot Routing (AI Motion Studio architecture) ---
-export const StoryShotEngineSchema = z.enum(["avatar-3d", "product-3d", "motion-title"]);
+// --- 3D Video-Stories / Storyboard with Shot Routing (AI Motion Studio + BYOK AI Video) ---
+export const StoryShotEngineSchema = z.enum(["avatar-3d", "product-3d", "motion-title", "ai-video"]);
 export type StoryShotEngine = z.infer<typeof StoryShotEngineSchema>;
+
+export const AiVideoQualitySchema = z.enum(["360p", "720p", "1080p", "4k"]);
+export type AiVideoQuality = z.infer<typeof AiVideoQualitySchema>;
 
 export const AvatarEmotionSchema = z.enum([
   "happy",
@@ -437,6 +440,12 @@ export const StoryFilmShotSchema = z.object({
   scultaPipeCode: z.string().default(""),
   glbSrc: z.string().optional(),
   textureImageSrc: z.string().optional(),
+  aiVideoPrompt: z.string().default(""),
+  aiVideoQuality: AiVideoQualitySchema.default("720p"),
+  aiVideoSrc: z.string().optional(),
+  aiVideoFirstFrameSrc: z.string().optional(),
+  aiVideoLastFrameSrc: z.string().optional(),
+  aiVideoMuted: z.boolean().default(true),
 });
 export type StoryFilmShot = z.infer<typeof StoryFilmShotSchema>;
 

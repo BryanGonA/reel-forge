@@ -16,6 +16,7 @@ import {
   buildMarketingPromptBlock,
   MARKETING_ANGLE_LIST,
 } from "../src/shared/marketing-frameworks.ts";
+import { estimateAiVideoClipCost } from "../src/shared/ai-video-pricing.ts";
 import {
   convertReelToPostProject,
   generatePostFromResource,
@@ -507,6 +508,52 @@ describe("Local HTTP Server API smoke & security checks", () => {
       };
       expect(sfRedesigned.storyFilm.id).toBe(sfGen.storyFilm.id);
       expect(sfRedesigned.artDirection.styleName.length).toBeGreaterThan(2);
+
+      // 5e. AI Video Shot Engine (Gemini Omni 1.2 Flash pricing + strict local frame path validation)
+      const est720 = estimateAiVideoClipCost({ quality: "720p", durationSeconds: 4 });
+      expect(est720.model).toBe("gemini-omni-1.2-flash");
+      expect(est720.clampedSeconds).toBe(4);
+      expect(est720.estimatedUsd).toBeGreaterThan(0.2);
+      expect(est720.clipsPerTenUsd).toBeGreaterThanOrEqual(30);
+      const estTwoFrames = estimateAiVideoClipCost({
+        quality: "360p",
+        durationSeconds: 14,
+        hasTwoKeyframes: true,
+      });
+      expect(estTwoFrames.clampedSeconds).toBe(10);
+
+      const firstShotId = sfGen.storyFilm.renderProps.shots[0]!.id;
+      const ssrfFrameRes = await fetch(
+        `${base}/api/story-films/${sfGen.storyFilm.id}/generate-shot-video`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
+          body: JSON.stringify({
+            shotId: firstShotId,
+            prompt: "Macro shot",
+            quality: "720p",
+            durationSeconds: 4,
+            firstFrameUrl: "http://169.254.169.254/latest/meta-data/",
+          }),
+        },
+      );
+      expect(ssrfFrameRes.status).toBe(400);
+
+      const traversalFrameRes = await fetch(
+        `${base}/api/story-films/${sfGen.storyFilm.id}/generate-shot-video`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
+          body: JSON.stringify({
+            shotId: firstShotId,
+            prompt: "Macro shot",
+            quality: "720p",
+            durationSeconds: 4,
+            firstFrameUrl: "/workspace-files/../.env",
+          }),
+        },
+      );
+      expect(traversalFrameRes.status).toBe(400);
 
       const delAv = await fetch(`${base}/api/avatars/${av.avatar.id}`, {
         method: "DELETE",

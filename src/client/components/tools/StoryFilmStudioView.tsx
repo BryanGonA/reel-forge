@@ -4,6 +4,7 @@ import {
   Clapperboard,
   Cpu,
   Download,
+  Film,
   FolderUp,
   Loader2,
   Mic,
@@ -13,8 +14,13 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import {
+  AI_VIDEO_QUALITY_LIST,
+  estimateAiVideoClipCost,
+} from "../../../shared/ai-video-pricing.ts";
 import { MARKETING_ANGLE_LIST } from "../../../shared/marketing-frameworks.ts";
 import type {
+  AiVideoQuality,
   AvatarEmotion,
   BrandAvatar,
   BrandProfile,
@@ -33,9 +39,10 @@ import { api, type RenderJob } from "../../api.ts";
 const GEMINI_VOICES = ["Zephyr", "Kore", "Leda", "Puck", "Aoede", "Fenrir"];
 
 const ENGINE_LABELS: Record<StoryShotEngine, string> = {
-  "avatar-3d": "Avatar 3D",
-  "product-3d": "Producto 3D",
-  "motion-title": "Título Motion",
+  "avatar-3d": "Avatar 3D ($0)",
+  "product-3d": "Producto 3D ($0)",
+  "motion-title": "Título Motion ($0)",
+  "ai-video": "Video IA · Gemini Omni",
 };
 
 const EMOTION_LABELS: Record<AvatarEmotion, string> = {
@@ -193,6 +200,9 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
       cameraMove: "dolly-in",
       prop3d: "gift-box",
       scultaPipeCode: "",
+      aiVideoPrompt: "",
+      aiVideoQuality: "720p",
+      aiVideoMuted: true,
     };
     const nextShots = [...activeFilm.renderProps.shots, newShot];
     const totalDuration = Math.max(
@@ -303,6 +313,76 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
       });
       updateActiveShot({ prop3d: "sculta-glb", glbSrc: res.publicUrl });
       onFeedback(`Prop 3D .glb cargado en el plano «${activeShot.title}».`);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleUploadShotFrame = async (
+    files: FileList | null,
+    slot: "first" | "last",
+  ) => {
+    const file = files?.[0];
+    if (!file || !activeFilm || !activeShot) return;
+    setBusy(`upload-frame-${slot}`);
+    try {
+      const res = await api.uploadLocalFile({
+        file,
+        category: "photos",
+        brandSlug: brand.slug,
+      });
+      if (slot === "first") {
+        updateActiveShot({ aiVideoFirstFrameSrc: res.publicUrl });
+        onFeedback(`Fotograma inicial cargado (${file.name}).`);
+      } else {
+        updateActiveShot({ aiVideoLastFrameSrc: res.publicUrl });
+        onFeedback(`Fotograma final cargado (${file.name}).`);
+      }
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleUploadShotMp4 = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file || !activeFilm || !activeShot) return;
+    setBusy("upload-mp4");
+    try {
+      const res = await api.uploadLocalFile({
+        file,
+        category: "videos",
+        brandSlug: brand.slug,
+      });
+      updateActiveShot({ engine: "ai-video", aiVideoSrc: res.publicUrl });
+      onFeedback(`Clip .mp4 cargado en el plano «${activeShot.title}» (${file.name}).`);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleGenerateShotAiVideo = async () => {
+    if (!activeFilm || !activeShot) return;
+    setBusy("ai-video");
+    try {
+      const promptToSend =
+        activeShot.aiVideoPrompt.trim() ||
+        `${activeShot.onScreenHeadline || activeShot.title}. ${activeShot.dialogue}`.trim();
+      const res = await api.generateShotVideo(activeFilm.id, {
+        shotId: activeShot.id,
+        prompt: promptToSend,
+        quality: activeShot.aiVideoQuality ?? "720p",
+        durationSeconds: activeShot.durationSeconds,
+        firstFrameUrl: activeShot.aiVideoFirstFrameSrc || undefined,
+        lastFrameUrl: activeShot.aiVideoLastFrameSrc || undefined,
+      });
+      onFilmUpdated(res.storyFilm);
+      onFeedback(res.message);
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -671,7 +751,183 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
                 </label>
               </div>
 
-              {activeShot.engine !== "motion-title" ? (
+              {activeShot.engine === "ai-video" ? (
+                /* BYOK AI Video (Gemini Omni 1.2 Flash + First/Last Frame + Cost Estimator + Flow MP4) */
+                (() => {
+                  const est = estimateAiVideoClipCost({
+                    quality: activeShot.aiVideoQuality ?? "720p",
+                    durationSeconds: activeShot.durationSeconds,
+                    hasTwoKeyframes: Boolean(
+                      activeShot.aiVideoFirstFrameSrc && activeShot.aiVideoLastFrameSrc,
+                    ),
+                  });
+                  const localBrandPhotos = brand.sources
+                    .filter((s) => s.kind === "local_photo" && s.localPath)
+                    .map((s) => ({
+                      label: s.title,
+                      url: `/workspace-files/${s.localPath}`,
+                    }));
+
+                  return (
+                    <div className="space-y-2.5 rounded-[12px] border border-[var(--rf-border-strong)] bg-[var(--rf-surface-subtle)] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--rf-ink)]">
+                          <Film className="h-3.5 w-3.5 text-[var(--rf-accent)]" strokeWidth={1.75} />
+                          Video IA · Gemini Omni 1.2
+                        </span>
+                        <span className="rounded-full bg-[var(--rf-accent-soft)] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[var(--rf-accent)]">
+                          ~${est.estimatedUsd.toFixed(2)} USD ({est.clampedSeconds}s)
+                        </span>
+                      </div>
+
+                      <select
+                        aria-label="Calidad de Video IA"
+                        value={activeShot.aiVideoQuality ?? "720p"}
+                        onChange={(e) =>
+                          updateActiveShot({ aiVideoQuality: e.target.value as AiVideoQuality })
+                        }
+                        className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--rf-ink)]"
+                      >
+                        {AI_VIDEO_QUALITY_LIST.map((q) => (
+                          <option key={q.id} value={q.id}>
+                            {q.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      <p className="text-[10px] leading-snug text-[var(--rf-muted)]">
+                        Con tus $10/mes de Google AI Pro (AI Studio → Claim monthly credits) te rinde aprox.{" "}
+                        <strong className="text-[var(--rf-ink)]">{est.clipsPerTenUsd} planos</strong>{" "}
+                        de {est.clampedSeconds}s en {activeShot.aiVideoQuality ?? "720p"}.
+                      </p>
+
+                      <label className="block space-y-1 text-[11px] font-semibold text-[var(--rf-muted)]">
+                        <span>Prompt visual cinematográfico (cámara, luz, acción)</span>
+                        <textarea
+                          rows={3}
+                          value={activeShot.aiVideoPrompt}
+                          onChange={(e) => updateActiveShot({ aiVideoPrompt: e.target.value })}
+                          placeholder="Ej. Toma macro cinematográfica de una caja personalizada abriéndose sobre mesa cálida, luz natural lateral, movimiento suave dolly-in, sin texto..."
+                          className="w-full rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] p-2 text-xs leading-relaxed text-[var(--rf-ink)]"
+                        />
+                      </label>
+
+                      {/* Start & End Frame controls (Open Higgsfield / Gemini Omni workflow) */}
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-semibold text-[var(--rf-muted)]">
+                            Fotograma inicial (opc.)
+                          </span>
+                          {localBrandPhotos.length > 0 ? (
+                            <select
+                              aria-label="Fotograma inicial"
+                              value={activeShot.aiVideoFirstFrameSrc ?? ""}
+                              onChange={(e) =>
+                                updateActiveShot({
+                                  aiVideoFirstFrameSrc: e.target.value || undefined,
+                                })
+                              }
+                              className="w-full rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] px-2 py-1 text-[10px] font-semibold"
+                            >
+                              <option value="">Ninguno (Texto → Video)</option>
+                              {localBrandPhotos.map((p) => (
+                                <option key={p.url} value={p.url}>
+                                  {p.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : null}
+                          <label className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-dashed border-[var(--rf-border-strong)] bg-[var(--rf-surface)] py-1 text-[10px] font-semibold hover:border-[var(--rf-accent)]">
+                            <FolderUp className="h-3 w-3" strokeWidth={1.75} />
+                            {activeShot.aiVideoFirstFrameSrc ? "Inicio listo ✓" : "Subir inicio"}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => void handleUploadShotFrame(e.target.files, "first")}
+                            />
+                          </label>
+                        </div>
+
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-semibold text-[var(--rf-muted)]">
+                            Fotograma final (opc.)
+                          </span>
+                          {localBrandPhotos.length > 0 ? (
+                            <select
+                              aria-label="Fotograma final"
+                              value={activeShot.aiVideoLastFrameSrc ?? ""}
+                              onChange={(e) =>
+                                updateActiveShot({
+                                  aiVideoLastFrameSrc: e.target.value || undefined,
+                                })
+                              }
+                              className="w-full rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] px-2 py-1 text-[10px] font-semibold"
+                            >
+                              <option value="">Ninguno</option>
+                              {localBrandPhotos.map((p) => (
+                                <option key={p.url} value={p.url}>
+                                  {p.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : null}
+                          <label className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-dashed border-[var(--rf-border-strong)] bg-[var(--rf-surface)] py-1 text-[10px] font-semibold hover:border-[var(--rf-accent)]">
+                            <FolderUp className="h-3 w-3" strokeWidth={1.75} />
+                            {activeShot.aiVideoLastFrameSrc ? "Final listo ✓" : "Subir final"}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => void handleUploadShotFrame(e.target.files, "last")}
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      <label className="flex items-center gap-2 text-[11px] font-medium text-[var(--rf-ink)]">
+                        <input
+                          type="checkbox"
+                          checked={activeShot.aiVideoMuted ?? true}
+                          onChange={(e) => updateActiveShot({ aiVideoMuted: e.target.checked })}
+                        />
+                        Silenciar audio del clip (recomendado si usas voz narrada)
+                      </label>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          disabled={busy !== null}
+                          onClick={handleGenerateShotAiVideo}
+                          className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--rf-accent)] px-3 py-2 text-[11px] font-bold text-white hover:bg-[var(--rf-accent-hover)] disabled:opacity-45"
+                        >
+                          {busy === "ai-video" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          )}
+                          Generar Clip IA (~${est.estimatedUsd.toFixed(2)})
+                        </button>
+                        <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[var(--rf-border-strong)] bg-[var(--rf-surface)] px-2.5 py-2 text-[11px] font-semibold hover:border-[var(--rf-ink)]">
+                          <FolderUp className="h-3 w-3" strokeWidth={1.75} />
+                          .mp4 Flow
+                          <input
+                            type="file"
+                            accept="video/mp4,video/webm,video/quicktime"
+                            className="hidden"
+                            onChange={(e) => void handleUploadShotMp4(e.target.files)}
+                          />
+                        </label>
+                      </div>
+
+                      {activeShot.aiVideoSrc ? (
+                        <div className="text-[10px] font-semibold text-emerald-700">
+                          ✓ Clip listo en este plano ({activeShot.aiVideoSrc.split("/").pop()})
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()
+              ) : activeShot.engine !== "motion-title" ? (
                 <div className="grid grid-cols-2 gap-2">
                   {activeShot.engine === "avatar-3d" ? (
                     <label className="space-y-1 text-[11px] font-semibold text-[var(--rf-muted)]">
@@ -746,7 +1002,9 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
               </label>
 
               {/* Optional Sculta-Pipe / .glb prop compiler for this shot */}
-              {activeShot.engine !== "motion-title" && activeShot.prop3d !== "none" ? (
+              {activeShot.engine !== "motion-title" &&
+              activeShot.engine !== "ai-video" &&
+              activeShot.prop3d !== "none" ? (
                 <div className="space-y-2 rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] p-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-[var(--rf-ink)]">

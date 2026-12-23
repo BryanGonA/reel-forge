@@ -3,6 +3,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  AiVideoQualitySchema,
   BackgroundThemeSchema,
   BrandAvatarSchema,
   BrandProfileSchema,
@@ -37,6 +38,7 @@ import {
   buildDefaultAvatar3D,
   generateStoryFilmProject,
 } from "./services/story-film-director.ts";
+import { generateAiVideoClip } from "./services/ai-video-generator.ts";
 import { runBrandOnboardingTurn, type OnboardingMessage } from "./services/onboarding-agent.ts";
 import { RenderRunner } from "./services/render-runner.ts";
 import {
@@ -1073,7 +1075,7 @@ export function createReelForgeServer(options?: {
       }
 
       const storyFilmMatch =
-        /^\/api\/story-films\/([a-zA-Z0-9_-]+)(?:\/(voice|render|compile-shot-sculta))?$/.exec(
+        /^\/api\/story-films\/([a-zA-Z0-9_-]+)(?:\/(voice|render|compile-shot-sculta|generate-shot-video))?$/.exec(
           pathname,
         );
       if (storyFilmMatch?.[1]) {
@@ -1232,6 +1234,114 @@ export function createReelForgeServer(options?: {
             },
           });
           sendJson(res, 200, { ok: true, message: compiled.message, storyFilm: updated });
+          return;
+        }
+
+        if (action === "generate-shot-video" && method === "POST") {
+          const body = await readJsonBody<{
+            shotId?: string;
+            prompt?: string;
+            quality?: string;
+            durationSeconds?: number;
+            firstFrameUrl?: string;
+            lastFrameUrl?: string;
+          }>(req);
+
+          const targetShot = film.renderProps.shots.find((s) => s.id === body.shotId);
+          if (!targetShot) {
+            return sendJson(res, 404, { error: "Shot not found in StoryFilm." });
+          }
+
+          const resolveOptionalLocalFrame = (rawUrl?: string): string | undefined => {
+            if (!rawUrl?.trim()) return undefined;
+            const trimmed = rawUrl.trim();
+            if (!trimmed.startsWith("/workspace-files/")) {
+              throw new Error(
+                "Los fotogramas de referencia deben ser imágenes cargadas en tu workspace local.",
+              );
+            }
+            const rel = decodeURIComponent(trimmed.slice("/workspace-files/".length));
+            return store.resolveSafePublicFilePath(rel);
+          };
+
+          let firstFrameLocalPath: string | undefined;
+          let lastFrameLocalPath: string | undefined;
+          try {
+            firstFrameLocalPath = resolveOptionalLocalFrame(body.firstFrameUrl);
+            lastFrameLocalPath = resolveOptionalLocalFrame(body.lastFrameUrl);
+          } catch (err) {
+            return sendJson(res, 400, {
+              ok: false,
+              message: err instanceof Error ? err.message : "Ruta de fotograma inválida.",
+            });
+          }
+
+          const qualityParsed = AiVideoQualitySchema.safeParse(body.quality);
+          const quality = qualityParsed.success ? qualityParsed.data : targetShot.aiVideoQuality;
+          const promptToUse =
+            body.prompt?.trim() ||
+            targetShot.aiVideoPrompt.trim() ||
+            `${targetShot.onScreenHeadline || targetShot.title}. ${targetShot.dialogue}`.trim();
+
+          const brand = store.getBrand(film.brandId);
+          const safeSlug = slugifyName(brand?.slug || "general");
+          const safeShot = slugifyName(targetShot.id);
+          const mp4Rel = `uploads/${safeSlug}/videos/${film.id}-${safeShot}-${Date.now()}.mp4`;
+          const mp4FullPath = store.resolveSafeFilePath(mp4Rel);
+
+          const result = await generateAiVideoClip({
+            prompt: promptToUse,
+            aspectRatio: film.aspectRatio,
+            durationSeconds: Number(body.durationSeconds ?? targetShot.durationSeconds ?? 4),
+            quality,
+            outputMp4Path: mp4FullPath,
+            firstFrameLocalPath,
+            lastFrameLocalPath,
+            apiKey: process.env.GEMINI_API_KEY,
+          });
+
+          if (!result.ok) {
+            sendJson(res, 400, result);
+            return;
+          }
+
+          const latestFilm = store.getStoryFilm(film.id) ?? film;
+          const updatedShots = latestFilm.renderProps.shots.map((s) =>
+            s.id === targetShot.id
+              ? {
+                  ...s,
+                  engine: "ai-video" as const,
+                  durationSeconds: Math.max(2, Math.min(12, result.durationSeconds)),
+                  aiVideoPrompt: promptToUse,
+                  aiVideoQuality: quality,
+                  aiVideoSrc: `/workspace-files/${mp4Rel}`,
+                  aiVideoFirstFrameSrc: body.firstFrameUrl?.trim() || s.aiVideoFirstFrameSrc,
+                  aiVideoLastFrameSrc: body.lastFrameUrl?.trim() || s.aiVideoLastFrameSrc,
+                }
+              : s,
+          );
+          const totalDuration = Math.max(
+            6,
+            Math.min(
+              60,
+              Number(updatedShots.reduce((sum, s) => sum + s.durationSeconds, 0).toFixed(2)),
+            ),
+          );
+          const updated = store.saveStoryFilm({
+            ...latestFilm,
+            renderProps: {
+              ...latestFilm.renderProps,
+              durationSeconds: totalDuration,
+              shots: updatedShots,
+            },
+          });
+
+          sendJson(res, 200, {
+            ok: true,
+            message: result.message,
+            estimatedUsd: result.estimatedUsd,
+            storyFilm: updated,
+          });
           return;
         }
 

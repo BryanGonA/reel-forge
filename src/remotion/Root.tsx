@@ -165,6 +165,9 @@ const DEFAULT_STORY_FILM_PROPS: StoryFilmRenderProps = {
       cameraMove: "dolly-in",
       prop3d: "gift-box",
       scultaPipeCode: "",
+      aiVideoPrompt: "",
+      aiVideoQuality: "720p",
+      aiVideoMuted: true,
     },
     {
       id: "shot-2",
@@ -178,6 +181,9 @@ const DEFAULT_STORY_FILM_PROPS: StoryFilmRenderProps = {
       cameraMove: "orbit",
       prop3d: "bottle",
       scultaPipeCode: "",
+      aiVideoPrompt: "",
+      aiVideoQuality: "720p",
+      aiVideoMuted: true,
     },
     {
       id: "shot-3",
@@ -191,6 +197,9 @@ const DEFAULT_STORY_FILM_PROPS: StoryFilmRenderProps = {
       cameraMove: "close-up",
       prop3d: "floating-card",
       scultaPipeCode: "",
+      aiVideoPrompt: "",
+      aiVideoQuality: "720p",
+      aiVideoMuted: true,
     },
   ],
 };

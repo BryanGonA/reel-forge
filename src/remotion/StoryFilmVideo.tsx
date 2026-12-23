@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ThreeCanvas } from "@remotion/three";
-import { Audio } from "@remotion/media";
+import { Audio, Video } from "@remotion/media";
 import {
   AbsoluteFill,
   continueRender,
@@ -374,7 +374,107 @@ export const StoryFilmVideo: React.FC<StoryFilmRenderProps> = (props) => {
         assetBaseUrl={props.assetBaseUrl}
       />
 
-      {shot.engine === "motion-title" ? (
+      {shot.engine === "ai-video" ? (
+        /* BYOK AI Video Clip Shot (Gemini Omni 1.2 Flash or Google Flow .mp4) */
+        <>
+          <AbsoluteFill style={{ zIndex: 1 }}>
+            {shot.aiVideoSrc ? (
+              <Video
+                src={resolveMediaUrl(shot.aiVideoSrc, props.assetBaseUrl)}
+                muted={shot.aiVideoMuted ?? true}
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            ) : shot.aiVideoFirstFrameSrc ? (
+              <img
+                src={resolveMediaUrl(shot.aiVideoFirstFrameSrc, props.assetBaseUrl)}
+                alt={shot.title}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  transform: `scale(${interpolate(localFrame, [0, localDuration], [1.02, 1.1])})`,
+                }}
+              />
+            ) : null}
+            {/* Subtle cinematic legibility scrim over AI video */}
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background:
+                  "linear-gradient(180deg, rgba(16,14,12,0.58) 0%, rgba(16,14,12,0.08) 38%, rgba(16,14,12,0.08) 64%, rgba(16,14,12,0.68) 100%)",
+              }}
+            />
+          </AbsoluteFill>
+
+          <div
+            style={{
+              position: "absolute",
+              top: isHorizontal ? 54 : 132,
+              left: 72,
+              right: 72,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 14,
+              zIndex: 2,
+              transform: `scale(${titleScale})`,
+            }}
+          >
+            <div
+              style={{
+                fontFamily: bodyFont,
+                fontSize: 20,
+                fontWeight: 800,
+                letterSpacing: "0.12em",
+                textTransform: "uppercase",
+                color: "#FFFFFF",
+                backgroundColor: effectiveDir.accentColor,
+                padding: "9px 24px",
+                borderRadius: 999,
+              }}
+            >
+              {shot.eyebrow || `ESCENA ${index + 1} · VIDEO IA`}
+            </div>
+            {shot.onScreenHeadline ? (
+              <h1
+                style={{
+                  margin: 0,
+                  fontFamily: displayFont,
+                  fontSize: isHorizontal ? 54 : 60,
+                  fontWeight: 700,
+                  lineHeight: 1.06,
+                  letterSpacing: "-0.025em",
+                  textAlign: "center",
+                  color: "#FFFFFF",
+                  textShadow: "0 4px 20px rgba(0,0,0,0.45)",
+                }}
+              >
+                {shot.onScreenHeadline}
+              </h1>
+            ) : null}
+            {!shot.aiVideoSrc ? (
+              <div
+                style={{
+                  marginTop: isHorizontal ? 32 : 220,
+                  padding: "20px 28px",
+                  borderRadius: 24,
+                  backgroundColor: "rgba(20,18,16,0.72)",
+                  border: "1px solid rgba(255,255,255,0.22)",
+                  color: "#FFFFFF",
+                  fontFamily: bodyFont,
+                  fontSize: 24,
+                  fontWeight: 600,
+                  textAlign: "center",
+                  maxWidth: 760,
+                }}
+              >
+                Plano Video IA pendiente · Pulsa «Generar Clip IA» o sube un .mp4 de Google Flow
+              </div>
+            ) : null}
+          </div>
+        </>
+      ) : shot.engine === "motion-title" ? (
         /* Motion Graphics Title Shot */
         <div
           style={{
