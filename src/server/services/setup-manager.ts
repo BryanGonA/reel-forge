@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { GoogleGenAI } from "@google/genai";
@@ -140,16 +139,12 @@ export class SetupManager {
       (existsSync("/Applications/VoiceStudio.app") ||
         existsSync("/Applications/OmniVoice Studio.app"));
     const voiceStudioRunning = await this.isVoiceStudioRunning(voiceStudioUrl);
-    const scultaInstalled =
-      spawnSync("sculta", ["--version"], { stdio: "ignore", shell: false, timeout: 1500 })
-        .status === 0;
 
     return {
       nodeVersion: process.version,
       platform: process.platform,
       arch: process.arch,
       remotionBrowserReady: this.isRemotionBrowserInstalled(),
-      scultaInstalled,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       geminiModel: process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-4-hydrogen",
       geminiTtsModel: process.env.GEMINI_TTS_MODEL?.trim() || "gemini-3.8-flash-tts",

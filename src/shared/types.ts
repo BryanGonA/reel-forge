@@ -324,59 +324,44 @@ export const StoryProjectSchema = z.object({
 });
 export type StoryProject = z.infer<typeof StoryProjectSchema>;
 
-// --- Lightweight 3D Studio (@remotion/three + optional sculta-3d .glb) ---
-export const Scene3DPresetSchema = z.enum([
-  "bottle-label",
-  "gift-box",
-  "floating-card",
-  "pedestal-showcase",
-  "custom-glb",
+// --- Higgsfield-Style AI Visual Studio (2D Editorial, 3D Photorealistic Renders & Cinema Video) ---
+export const VisualStylePresetSchema = z.enum([
+  "product-3d-octane",
+  "pixar-toy-3d",
+  "editorial-lifestyle",
+  "studio-minimal",
+  "cinema-neon",
+  "sticker-cutout",
 ]);
-export type Scene3DPreset = z.infer<typeof Scene3DPresetSchema>;
+export type VisualStylePreset = z.infer<typeof VisualStylePresetSchema>;
 
-export const Scene3DPropsSchema = z.object({
-  id: z.string().min(1),
-  brandName: z.string().default("ReelForge"),
-  handle: z.string().default(""),
-  fps: z.number().int().min(24).max(60).default(30),
-  durationSeconds: z.number().min(4).max(20).default(8),
-  preset: Scene3DPresetSchema.default("bottle-label"),
-  glbSrc: z.string().optional(),
-  textureImageSrc: z.string().optional(),
-  headline: z.string().default("Diseño 3D en movimiento"),
-  sublabel: z.string().default(""),
-  priceLabel: z.string().optional(),
-  cameraMotion: z.enum(["orbit-360", "hero-sweep", "float-tilt"]).default("orbit-360"),
-  lightingMood: z.enum(["studio-soft", "dramatic-rim", "warm-sunset"]).default("studio-soft"),
-  artDirection: ArtDirectionSchema.optional(),
-  assetBaseUrl: z.string().optional(),
-});
-export type Scene3DProps = z.infer<typeof Scene3DPropsSchema>;
+export const VisualAssetAspectSchema = z.enum(["9:16", "16:9", "4:5", "1:1"]);
+export type VisualAssetAspect = z.infer<typeof VisualAssetAspectSchema>;
 
-export const Scene3DProjectSchema = z.object({
+export const AiVideoQualitySchema = z.enum(["360p", "720p", "1080p", "4k"]);
+export type AiVideoQuality = z.infer<typeof AiVideoQualitySchema>;
+
+export const VisualAssetSchema = z.object({
   id: z.string().min(1),
   brandId: z.string().min(1),
+  kind: z.enum(["image", "video"]),
   title: z.string().min(1),
-  scultaPrompt: z.string().default(""),
-  scultaPipeCode: z.string().default(""),
-  renderProps: Scene3DPropsSchema,
-  lastRenderedMp4: z.string().optional(),
+  prompt: z.string().default(""),
+  stylePreset: VisualStylePresetSchema.default("product-3d-octane"),
+  aspectRatio: VisualAssetAspectSchema.default("9:16"),
+  model: z.string().default("gemini-nano-banana-3"),
+  url: z.string().min(1),
+  transparentBackground: z.boolean().default(false),
+  referenceImageUrl: z.string().optional(),
+  lastFrameImageUrl: z.string().optional(),
+  durationSeconds: z.number().optional(),
+  quality: AiVideoQualitySchema.optional(),
+  estimatedUsd: z.number().optional(),
   createdAt: z.string(),
-  updatedAt: z.string(),
 });
-export type Scene3DProject = z.infer<typeof Scene3DProjectSchema>;
+export type VisualAsset = z.infer<typeof VisualAssetSchema>;
 
-// --- Persistent Brand Avatars (2D + Stylized 3D / Custom .glb) ---
-export const Avatar3DConfigSchema = z.object({
-  skinColor: z.string().default("#F2C4A2"),
-  hairColor: z.string().default("#2A1E1B"),
-  outfitColor: z.string().default("#E63956"),
-  accentColor: z.string().default("#F5C451"),
-  accessory: z.enum(["none", "glasses", "cap", "headphones", "crown"]).default("glasses"),
-  customGlbUrl: z.string().optional(),
-});
-export type Avatar3DConfig = z.infer<typeof Avatar3DConfigSchema>;
-
+// --- Persistent Brand Avatars (Character Bible) ---
 export const BrandAvatarSchema = z.object({
   id: z.string().min(1),
   brandId: z.string().min(1),
@@ -384,7 +369,6 @@ export const BrandAvatarSchema = z.object({
   role: z.string().default("Presentador de marca"),
   visualPrompt: z.string().default(""),
   referenceImageUrl: z.string().default(""),
-  avatar3d: Avatar3DConfigSchema.optional(),
   voiceName: z.string().default("Zephyr"),
   voiceStyle: z.string().default(""),
   createdAt: z.string(),
@@ -392,54 +376,35 @@ export const BrandAvatarSchema = z.object({
 });
 export type BrandAvatar = z.infer<typeof BrandAvatarSchema>;
 
-// --- 3D Video-Stories / Storyboard with Shot Routing (AI Motion Studio + BYOK AI Video) ---
-export const StoryShotEngineSchema = z.enum(["avatar-3d", "product-3d", "motion-title", "ai-video"]);
-export type StoryShotEngine = z.infer<typeof StoryShotEngineSchema>;
+// --- Narrative Video-Stories / Storyboard with Shot Routing (AI Video + 2D/3D AI Visuals + Motion Titles) ---
+export const StoryShotEngineSchema = z.preprocess(
+  (v) => (v === "avatar-3d" || v === "product-3d" ? "visual-scene" : v),
+  z.enum(["ai-video", "visual-scene", "motion-title"]),
+);
+export type StoryShotEngine = "ai-video" | "visual-scene" | "motion-title";
 
-export const AiVideoQualitySchema = z.enum(["360p", "720p", "1080p", "4k"]);
-export type AiVideoQuality = z.infer<typeof AiVideoQualitySchema>;
-
-export const AvatarEmotionSchema = z.enum([
-  "happy",
-  "excited",
-  "surprised",
-  "thinking",
-  "confident",
-]);
-export type AvatarEmotion = z.infer<typeof AvatarEmotionSchema>;
-
-export const StoryCameraMoveSchema = z.enum([
-  "close-up",
-  "orbit",
-  "dolly-in",
-  "wide-stage",
-  "hero-sweep",
-]);
-export type StoryCameraMove = z.infer<typeof StoryCameraMoveSchema>;
-
-export const StoryProp3DSchema = z.enum([
-  "none",
-  "bottle",
-  "gift-box",
-  "floating-card",
-  "sculta-glb",
-]);
-export type StoryProp3D = z.infer<typeof StoryProp3DSchema>;
+export const StoryCameraMoveSchema = z.preprocess(
+  (v) => {
+    if (v === "close-up") return "dolly-in";
+    if (v === "orbit" || v === "hero-sweep") return "pan-right";
+    if (v === "wide-stage") return "zoom-out";
+    return v;
+  },
+  z.enum(["dolly-in", "zoom-out", "pan-left", "pan-right", "static"]),
+);
+export type StoryCameraMove = "dolly-in" | "zoom-out" | "pan-left" | "pan-right" | "static";
 
 export const StoryFilmShotSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
-  engine: StoryShotEngineSchema.default("avatar-3d"),
+  engine: StoryShotEngineSchema.default("visual-scene"),
   durationSeconds: z.number().min(2).max(12).default(4),
   dialogue: z.string().default(""),
   onScreenHeadline: z.string().default(""),
   eyebrow: z.string().default(""),
-  emotion: AvatarEmotionSchema.default("confident"),
   cameraMove: StoryCameraMoveSchema.default("dolly-in"),
-  prop3d: StoryProp3DSchema.default("gift-box"),
-  scultaPipeCode: z.string().default(""),
-  glbSrc: z.string().optional(),
-  textureImageSrc: z.string().optional(),
+  visualStylePreset: VisualStylePresetSchema.default("product-3d-octane"),
+  visualImageSrc: z.string().optional(),
   aiVideoPrompt: z.string().default(""),
   aiVideoQuality: AiVideoQualitySchema.default("720p"),
   aiVideoSrc: z.string().optional(),
@@ -460,7 +425,7 @@ export const StoryFilmRenderPropsSchema = z.object({
   fps: z.number().int().min(24).max(60).default(30),
   durationSeconds: z.number().min(6).max(60).default(16),
   artDirection: ArtDirectionSchema.optional(),
-  avatar3d: Avatar3DConfigSchema.optional(),
+  avatarImageUrl: z.string().optional(),
   avatarName: z.string().default("Presentador"),
   shots: z.array(StoryFilmShotSchema).min(1).max(8),
   captions: z.array(CaptionTokenSchema).default([]),
@@ -496,7 +461,6 @@ export interface SetupStatus {
   platform: string;
   arch: string;
   remotionBrowserReady: boolean;
-  scultaInstalled: boolean;
   geminiConfigured: boolean;
   geminiModel: string;
   geminiTtsModel: string;

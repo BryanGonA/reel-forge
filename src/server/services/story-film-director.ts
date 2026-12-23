@@ -9,11 +9,9 @@ import {
 } from "../../shared/marketing-frameworks.ts";
 import {
   ArtDirectionSchema,
-  Avatar3DConfigSchema,
-  AvatarEmotionSchema,
   StoryCameraMoveSchema,
-  StoryProp3DSchema,
   StoryShotEngineSchema,
+  VisualStylePresetSchema,
   type BrandAvatar,
   type BrandProfile,
   type MarketingAngle,
@@ -40,10 +38,9 @@ const GeneratedStoryFilmSchema = z.object({
         dialogue: z.string(),
         onScreenHeadline: z.string(),
         eyebrow: z.string(),
-        emotion: AvatarEmotionSchema,
         cameraMove: StoryCameraMoveSchema,
-        prop3d: StoryProp3DSchema,
-        scultaPipeCode: z.string().optional(),
+        visualStylePreset: VisualStylePresetSchema.default("product-3d-octane"),
+        aiVideoPrompt: z.string().default(""),
       }),
     )
     .min(3)
@@ -63,47 +60,6 @@ function pickBrandImages(brand: BrandProfile): string[] {
   return out;
 }
 
-function defaultScultaPropRecipe(prop3d: StoryFilmShot["prop3d"]): string {
-  switch (prop3d) {
-    case "bottle":
-      return [
-        "# Sculta-Pipe: Botella / Envase 3D para escena narrativa",
-        "cylinder(r=32, h=140, segments=48)",
-        "  |> fillet(select=top_rim, r=6)",
-        "  |> union(cylinder(r=14, h=28, segments=32) |> translate(z=140))",
-      ].join("\n");
-    case "floating-card":
-      return [
-        "# Sculta-Pipe: Sticker / Tarjeta 3D con bisel",
-        "box(w=86, d=8, h=118)",
-        "  |> fillet(select=all_edges, r=3)",
-      ].join("\n");
-    case "gift-box":
-    case "sculta-glb":
-      return [
-        "# Sculta-Pipe: Caja de empaque 3D para escena de producto",
-        "box(w=90, d=90, h=95)",
-        "  |> fillet(select=vertical_edges, r=8)",
-        "  |> fillet(select=top_rim, r=3)",
-      ].join("\n");
-    default:
-      return "";
-  }
-}
-
-export function buildDefaultAvatar3D(brand: BrandProfile, avatar?: BrandAvatar | null) {
-  if (avatar?.avatar3d) {
-    return Avatar3DConfigSchema.parse(avatar.avatar3d);
-  }
-  return Avatar3DConfigSchema.parse({
-    skinColor: "#F2C4A2",
-    hairColor: "#241916",
-    outfitColor: brand.accentColor || "#E63956",
-    accentColor: brand.highlightColor || "#F5C451",
-    accessory: "glasses",
-  });
-}
-
 export async function generateStoryFilmProject(params: {
   brand: BrandProfile;
   premise: string;
@@ -120,8 +76,7 @@ export async function generateStoryFilmProject(params: {
   const fw = MARKETING_FRAMEWORKS[angle];
   const images = pickBrandImages(params.brand);
   const fallbackArt = deriveBrandArtDirection(params.brand, false);
-  const avatar3d = buildDefaultAvatar3D(params.brand, params.avatar);
-  const avatarName = params.avatar?.name || "Presentador 3D";
+  const avatarName = params.avatar?.name || params.brand.name;
   const cleanPremise =
     params.premise.trim() ||
     `Historia sobre cómo ${params.brand.name} transforma la primera impresión de cada pedido`;
@@ -133,15 +88,14 @@ export async function generateStoryFilmProject(params: {
       apiKey: params.apiKey,
       preferredModel: params.textModel,
       systemInstruction: [
-        "You are a 3D Storytelling Director & Motion Producer applying Shot-Routing (AI Motion Studio architecture) + Behavioral Marketing.",
+        "You are a Commercial Cinema & Storytelling Director designing a 4-shot Video-Story (16–22s total) with Shot Routing:",
         buildMarketingPromptBlock(angle),
-        "Design a tight 4-shot narrative Video-Story (16–22s total) where an expressive 3D Brand Avatar tells a compelling mini-story with clear beats:",
-        "- Shot Routing (`engine`): choose `avatar-3d` (3D character acting & speaking with lip-sync + optional 3D prop), `product-3d` (macro 3D hero reveal of the product/prop), or `motion-title` (bold kinetic typography beat).",
-        "- Recommended 4-shot arc: (1) Hook (`avatar-3d`, excited/surprised, close-up or dolly-in), (2) Conflict/Tension (`motion-title` or `avatar-3d` thinking), (3) 3D Hero Reveal (`product-3d`, orbit/hero-sweep, with a clean `scultaPipeCode` prop recipe), (4) Payoff & CTA (`avatar-3d`, confident/happy, wide-stage or dolly-in).",
-        "- Every shot must have crisp spoken `dialogue` in natural neutral Spanish (10–20 words per shot so lip-sync feels punchy), short `onScreenHeadline` (4–7 words), and short `eyebrow` (2–3 words).",
-        "- Respect brand guardrails strictly. Never invent fake prices or unverified claims.",
-        "- Design a bespoke `artDirection` (never `real-video`) tailored to this brand.",
-        "- Return ONLY valid JSON.",
+        "Available shot engines:",
+        "- `visual-scene`: photorealistic 2D/3D studio still (Nano Banana 3 or real brand photo) with smooth Ken Burns camera motion (`dolly-in`, `zoom-out`, `pan-left`, `pan-right`, `static`).",
+        "- `ai-video`: cinematic video clip generated via Gemini Omni 1.2 Flash or Google Flow (great for hero product reveals and emotional B-roll).",
+        "- `motion-title`: punchy editorial typography beat.",
+        "Always write a rich English `aiVideoPrompt` (cinematic camera, lighting, tactile details, no text) for every shot so the user can generate either a 2D/3D Nano Banana image or a Gemini Omni video clip in 1 click.",
+        "Keep spoken `dialogue` in natural neutral Spanish (10–18 words/shot), crisp `onScreenHeadline` (4–7 words), and short `eyebrow` (2–3 words). Respect brand guardrails strictly. Return ONLY valid JSON.",
       ].join("\n"),
       input: [
         `Brand: ${params.brand.name} (${params.brand.instagramHandle})`,
@@ -150,7 +104,6 @@ export async function generateStoryFilmProject(params: {
         `Tone: ${params.brand.tone}`,
         `Guardrails: ${params.brand.guardrails}`,
         `Offer: ${params.brand.freeShippingNote}`,
-        `Avatar character: ${avatarName} (${params.avatar?.role || "Presentador de marca"})`,
         `Format: ${aspectRatio}`,
         `Story Premise: ${cleanPremise}`,
       ].join("\n"),
@@ -168,24 +121,27 @@ export async function generateStoryFilmProject(params: {
               type: "object",
               properties: {
                 title: { type: "string" },
-                engine: { type: "string", enum: ["avatar-3d", "product-3d", "motion-title"] },
+                engine: { type: "string", enum: ["visual-scene", "ai-video", "motion-title"] },
                 durationSeconds: { type: "number" },
                 dialogue: { type: "string" },
                 onScreenHeadline: { type: "string" },
                 eyebrow: { type: "string" },
-                emotion: {
-                  type: "string",
-                  enum: ["happy", "excited", "surprised", "thinking", "confident"],
-                },
                 cameraMove: {
                   type: "string",
-                  enum: ["close-up", "orbit", "dolly-in", "wide-stage", "hero-sweep"],
+                  enum: ["dolly-in", "zoom-out", "pan-left", "pan-right", "static"],
                 },
-                prop3d: {
+                visualStylePreset: {
                   type: "string",
-                  enum: ["none", "bottle", "gift-box", "floating-card", "sculta-glb"],
+                  enum: [
+                    "product-3d-octane",
+                    "pixar-toy-3d",
+                    "editorial-lifestyle",
+                    "studio-minimal",
+                    "cinema-neon",
+                    "sticker-cutout",
+                  ],
                 },
-                scultaPipeCode: { type: "string" },
+                aiVideoPrompt: { type: "string" },
               },
               required: [
                 "title",
@@ -194,9 +150,9 @@ export async function generateStoryFilmProject(params: {
                 "dialogue",
                 "onScreenHeadline",
                 "eyebrow",
-                "emotion",
                 "cameraMove",
-                "prop3d",
+                "visualStylePreset",
+                "aiVideoPrompt",
               ],
             },
           },
@@ -227,14 +183,6 @@ export async function generateStoryFilmProject(params: {
     artDirection = { ...artDirection, surfaceStyle: "atelier-canvas" };
   }
 
-  const defaultProp: StoryFilmShot["prop3d"] = /(botella|envase|frasco|termo)/.test(
-    cleanPremise.toLowerCase(),
-  )
-    ? "bottle"
-    : /(sticker|tarjeta|etiqueta|carta)/.test(cleanPremise.toLowerCase())
-      ? "floating-card"
-      : "gift-box";
-
   const shots: StoryFilmShot[] = aiDraft
     ? aiDraft.shots.map((s, idx) => {
         const clampedDur = Math.max(2, Math.min(12, Math.round(s.durationSeconds * 10) / 10));
@@ -246,12 +194,12 @@ export async function generateStoryFilmProject(params: {
           dialogue: s.dialogue,
           onScreenHeadline: s.onScreenHeadline,
           eyebrow: s.eyebrow,
-          emotion: s.emotion,
           cameraMove: s.cameraMove,
-          prop3d: s.prop3d,
-          scultaPipeCode: s.scultaPipeCode?.trim() || defaultScultaPropRecipe(s.prop3d),
-          textureImageSrc: images[idx % Math.max(1, images.length)],
-          aiVideoPrompt: `${s.onScreenHeadline || s.title}. Cinematic studio shot for ${params.brand.name}, clean lighting, smooth camera movement.`,
+          visualStylePreset: s.visualStylePreset,
+          visualImageSrc: images[idx % Math.max(1, images.length)],
+          aiVideoPrompt:
+            s.aiVideoPrompt.trim() ||
+            `Cinematic commercial studio shot of ${params.brand.name}: ${s.onScreenHeadline}, tactile materials, warm rim lighting, no text.`,
           aiVideoQuality: "720p",
           aiVideoMuted: true,
         };
@@ -259,18 +207,16 @@ export async function generateStoryFilmProject(params: {
     : [
         {
           id: "shot-1",
-          title: "Gancho del narrador",
-          engine: "avatar-3d",
+          title: "Gancho visual",
+          engine: "visual-scene",
           durationSeconds: 4,
           eyebrow: "ESCENA 1 · GANCHO",
           onScreenHeadline: fw.hookTemplates[0] || "¿Por qué todos recuerdan este detalle?",
           dialogue: `¿Alguna vez viste un pedido y supiste al instante de qué marca era? Hoy te muestro el secreto detrás de ${params.brand.name}.`,
-          emotion: "excited",
           cameraMove: "dolly-in",
-          prop3d: defaultProp,
-          scultaPipeCode: defaultScultaPropRecipe(defaultProp),
-          textureImageSrc: images[0],
-          aiVideoPrompt: `Cinematic close-up of a custom branded package from ${params.brand.name} opening on a clean studio desk, warm directional light, no text.`,
+          visualStylePreset: "editorial-lifestyle",
+          visualImageSrc: images[0],
+          aiVideoPrompt: `Editorial lifestyle close-up of hands holding a vibrant custom branded package from ${params.brand.name}, warm golden sunlight, shallow depth of field, smooth dolly-in, no text.`,
           aiVideoQuality: "720p",
           aiVideoMuted: true,
         },
@@ -283,47 +229,41 @@ export async function generateStoryFilmProject(params: {
           onScreenHeadline: "Casi todos compiten solo por precio",
           dialogue:
             "El problema no es tu producto, es que sin una historia visual clara pasas completamente desapercibido.",
-          emotion: "thinking",
-          cameraMove: "close-up",
-          prop3d: "none",
-          scultaPipeCode: "",
-          textureImageSrc: images[1] ?? images[0],
-          aiVideoPrompt: `Moody editorial shot contrasting an unbranded plain box with a vibrant custom design studio desk, smooth slow dolly-in.`,
+          cameraMove: "static",
+          visualStylePreset: "studio-minimal",
+          visualImageSrc: images[1] ?? images[0],
+          aiVideoPrompt: `Moody minimalist studio comparison between a plain generic box and a sculpted custom brand package, soft directional shadows, no text.`,
           aiVideoQuality: "720p",
           aiVideoMuted: true,
         },
         {
           id: "shot-3",
-          title: "Revelación 3D del producto",
-          engine: "product-3d",
+          title: "Revelación 3D / Cine",
+          engine: "visual-scene",
           durationSeconds: 4.5,
-          eyebrow: "REVELACIÓN 3D",
+          eyebrow: "REVELACIÓN",
           onScreenHeadline:
             cleanPremise.length <= 44 ? cleanPremise : `Hecho para destacar con ${params.brand.name}`,
           dialogue: `Cuando cuidas el acabado y la presentación en cada entrega, el cliente presume tu marca antes de abrir el paquete.`,
-          emotion: "surprised",
-          cameraMove: "orbit",
-          prop3d: defaultProp,
-          scultaPipeCode: defaultScultaPropRecipe(defaultProp),
-          textureImageSrc: images[0],
-          aiVideoPrompt: `Macro hero orbit shot of ${cleanPremise}, tactile luxury packaging textures, golden rim light, crisp shallow depth of field.`,
+          cameraMove: "pan-right",
+          visualStylePreset: "product-3d-octane",
+          visualImageSrc: images[0],
+          aiVideoPrompt: `Octane 3D commercial hero product render showcasing ${cleanPremise}, tactile luxury glossy textures, soft rim lighting on alabaster plinth, smooth 180-degree orbital camera, no text.`,
           aiVideoQuality: "720p",
           aiVideoMuted: true,
         },
         {
           id: "shot-4",
           title: "Cierre y llamada a la acción",
-          engine: "avatar-3d",
+          engine: "visual-scene",
           durationSeconds: 4,
           eyebrow: "TU TURNO",
           onScreenHeadline: `Pide el tuyo en ${params.brand.name}`,
           dialogue: `${fw.ctaTrigger} Escríbenos ahora y diseñamos tu próximo pedido con sello propio.`,
-          emotion: "confident",
-          cameraMove: "wide-stage",
-          prop3d: defaultProp,
-          scultaPipeCode: defaultScultaPropRecipe(defaultProp),
-          textureImageSrc: images[0],
-          aiVideoPrompt: `Bright upbeat lifestyle closing shot of hands holding a finished custom order from ${params.brand.name}, natural sunlight, gentle smile.`,
+          cameraMove: "zoom-out",
+          visualStylePreset: "studio-minimal",
+          visualImageSrc: images[0],
+          aiVideoPrompt: `Bright upbeat lifestyle closing shot of a finished custom order from ${params.brand.name} on a warm creative studio desk, natural sunlight, gentle camera pull-back, no text.`,
           aiVideoQuality: "720p",
           aiVideoMuted: true,
         },
@@ -331,10 +271,7 @@ export async function generateStoryFilmProject(params: {
 
   const totalDuration = Math.max(
     6,
-    Math.min(
-      60,
-      Number(shots.reduce((sum, s) => sum + s.durationSeconds, 0).toFixed(2)),
-    ),
+    Math.min(60, Number(shots.reduce((sum, s) => sum + s.durationSeconds, 0).toFixed(2))),
   );
   const fullScript = shots
     .map((s) => s.dialogue.trim())
@@ -345,7 +282,7 @@ export async function generateStoryFilmProject(params: {
   return {
     id,
     brandId: params.brand.id,
-    title: aiDraft?.title || `Historia 3D: ${cleanPremise.slice(0, 56)}`,
+    title: aiDraft?.title || `Video-Historia: ${cleanPremise.slice(0, 54)}`,
     premise: cleanPremise,
     aspectRatio,
     marketingAngle: angle,
@@ -357,10 +294,10 @@ export async function generateStoryFilmProject(params: {
     voiceStyle:
       aiDraft?.voiceStyle ||
       params.avatar?.voiceStyle ||
-      "Expressive, charismatic Latin American storyteller narrating an animated 3D brand story with crisp pacing.",
+      "Expressive, charismatic Latin American storyteller narrating a commercial brand story with crisp pacing.",
     seoCaption:
       aiDraft?.seoCaption ||
-      `${cleanPremise}\n\n${fw.ctaTrigger}\n\n#${params.brand.slug.replace(/-/g, "")} #storytelling3d #branding`,
+      `${cleanPremise}\n\n${fw.ctaTrigger}\n\n#${params.brand.slug.replace(/-/g, "")} #storytelling #branding`,
     renderProps: {
       id,
       brandName: params.brand.name,
@@ -369,7 +306,7 @@ export async function generateStoryFilmProject(params: {
       fps: 30,
       durationSeconds: totalDuration,
       artDirection,
-      avatar3d,
+      avatarImageUrl: params.avatar?.referenceImageUrl || undefined,
       avatarName,
       shots,
       captions: estimatedCaptions,

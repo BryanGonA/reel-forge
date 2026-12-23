@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Player } from "@remotion/player";
 import {
-  Box,
   CheckCircle2,
   Clapperboard,
   Download,
@@ -33,10 +32,10 @@ import type {
   PostFormat,
   PostProject,
   ReelProject,
-  Scene3DProject,
   SetupStatus,
   StoryFilmProject,
   StoryProject,
+  VisualAsset,
 } from "../../shared/types.ts";
 import { SocialPostStill } from "../../remotion/SocialPostStill.tsx";
 import { ViralRetentionReel } from "../../remotion/ViralRetentionReel.tsx";
@@ -45,7 +44,7 @@ import { AvatarVaultView } from "./tools/AvatarVaultView.tsx";
 import { ExpressFactoryView } from "./tools/ExpressFactoryView.tsx";
 import { StoryFilmStudioView } from "./tools/StoryFilmStudioView.tsx";
 import { StoryStudioView } from "./tools/StoryStudioView.tsx";
-import { Studio3DView } from "./tools/Studio3DView.tsx";
+import { VisualStudioView } from "./tools/VisualStudioView.tsx";
 
 const GEMINI_VOICES = ["Zephyr", "Kore", "Leda", "Puck", "Aoede", "Fenrir"];
 
@@ -58,11 +57,11 @@ const FONT_MOOD_LABELS: Record<ArtDirection["fontMood"], string> = {
 
 type ToolTab =
   | "factory"
+  | "visuals"
   | "storyfilms"
   | "reels"
   | "stories"
   | "posts"
-  | "studio3d"
   | "avatars";
 
 interface StudioWorkspaceProps {
@@ -87,14 +86,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [posts, setPosts] = useState<PostProject[]>([]);
   const [stories, setStories] = useState<StoryProject[]>([]);
   const [storyFilms, setStoryFilms] = useState<StoryFilmProject[]>([]);
-  const [scenes3d, setScenes3d] = useState<Scene3DProject[]>([]);
+  const [visuals, setVisuals] = useState<VisualAsset[]>([]);
   const [avatars, setAvatars] = useState<BrandAvatar[]>([]);
 
   const [activeReel, setActiveReel] = useState<ReelProject | null>(null);
   const [activePost, setActivePost] = useState<PostProject | null>(null);
   const [activeStory, setActiveStory] = useState<StoryProject | null>(null);
   const [activeStoryFilm, setActiveStoryFilm] = useState<StoryFilmProject | null>(null);
-  const [activeScene3d, setActiveScene3d] = useState<Scene3DProject | null>(null);
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
 
   const [newTopic, setNewTopic] = useState("");
@@ -113,12 +111,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     let cancelled = false;
     void (async () => {
       try {
-        const [rRes, pRes, stRes, sfRes, scRes, avRes] = await Promise.all([
+        const [rRes, pRes, stRes, sfRes, visRes, avRes] = await Promise.all([
           api.listReels(activeBrand.id),
           api.listPosts(activeBrand.id),
           api.listStories(activeBrand.id),
           api.listStoryFilms(activeBrand.id),
-          api.listScenes3D(activeBrand.id),
+          api.listVisualAssets(activeBrand.id),
           api.listAvatars(activeBrand.id),
         ]);
         if (cancelled) return;
@@ -126,13 +124,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         setPosts(pRes.posts);
         setStories(stRes.stories);
         setStoryFilms(sfRes.storyFilms);
-        setScenes3d(scRes.scenes);
+        setVisuals(visRes.visuals);
         setAvatars(avRes.avatars);
         setActiveReel(rRes.reels[0] ?? null);
         setActivePost(pRes.posts[0] ?? null);
         setActiveStory(stRes.stories[0] ?? null);
         setActiveStoryFilm(sfRes.storyFilms[0] ?? null);
-        setActiveScene3d(scRes.scenes[0] ?? null);
         setActiveSlideIdx(0);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -154,18 +151,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           const { job } = await api.getJob(activeJob.id);
           setActiveJob(job);
           if (job.status === "done") {
-            const [rRes, pRes, stRes, sfRes, scRes] = await Promise.all([
+            const [rRes, pRes, stRes, sfRes] = await Promise.all([
               api.listReels(activeBrand.id),
               api.listPosts(activeBrand.id),
               api.listStories(activeBrand.id),
               api.listStoryFilms(activeBrand.id),
-              api.listScenes3D(activeBrand.id),
             ]);
             setReels(rRes.reels);
             setPosts(pRes.posts);
             setStories(stRes.stories);
             setStoryFilms(sfRes.storyFilms);
-            setScenes3d(scRes.scenes);
             if (job.kind === "reel") {
               const found = rRes.reels.find((r) => r.id === job.projectId);
               if (found) setActiveReel(found);
@@ -178,9 +173,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             } else if (job.kind === "storyfilm") {
               const found = sfRes.storyFilms.find((s) => s.id === job.projectId);
               if (found) setActiveStoryFilm(found);
-            } else if (job.kind === "scene3d") {
-              const found = scRes.scenes.find((s) => s.id === job.projectId);
-              if (found) setActiveScene3d(found);
             }
             setFeedback("Exportación terminada y lista para descargar.");
           }
@@ -524,12 +516,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     count?: number;
   }> = [
     { id: "factory", label: "Fábrica Express", icon: Zap },
-    { id: "storyfilms", label: "Video-Historias 3D", icon: Clapperboard, count: storyFilms.length },
+    { id: "visuals", label: "Estudio IA 2D/3D", icon: Sparkles, count: visuals.length },
+    { id: "storyfilms", label: "Video-Historias", icon: Clapperboard, count: storyFilms.length },
     { id: "reels", label: "Reels 9:16", icon: Film, count: reels.length },
     { id: "stories", label: "Stories 9:16", icon: Smartphone, count: stories.length },
     { id: "posts", label: "Posts y Carruseles", icon: Layers, count: posts.length },
-    { id: "studio3d", label: "Estudio 3D", icon: Box, count: scenes3d.length },
-    { id: "avatars", label: "Avatares 3D", icon: Users, count: avatars.length },
+    { id: "avatars", label: "Avatares", icon: Users, count: avatars.length },
   ];
 
   return (
@@ -619,10 +611,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span>Motor 3D</span>
-              <span className="font-semibold text-emerald-700">
-                {setupStatus?.scultaInstalled ? "Three + Sculta" : "Three.js"}
-              </span>
+              <span>Motor Visual IA</span>
+              <span className="font-semibold text-emerald-700">Nano Banana + Omni</span>
             </div>
           </div>
           <button
@@ -719,13 +709,27 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               }}
               onError={(msg) => setError(msg)}
             />
+          ) : tool === "visuals" ? (
+            <VisualStudioView
+              brand={activeBrand}
+              avatars={avatars}
+              visuals={visuals}
+              onVisualCreated={(asset) => setVisuals((prev) => [asset, ...prev])}
+              onVisualDeleted={(id) => setVisuals((prev) => prev.filter((x) => x.id !== id))}
+              onBrandUpdated={onBrandUpdated}
+              onFeedback={(msg) => {
+                setError(null);
+                setFeedback(msg);
+              }}
+              onError={setError}
+            />
           ) : tool === "storyfilms" ? (
             <StoryFilmStudioView
               brand={activeBrand}
-              setupStatus={setupStatus}
               storyFilms={storyFilms}
               activeFilm={activeStoryFilm}
               avatars={avatars}
+              visuals={visuals}
               onSelectFilm={setActiveStoryFilm}
               onFilmCreated={(film) => {
                 setStoryFilms((prev) => [film, ...prev]);
@@ -756,28 +760,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               onStoryUpdated={(st) => {
                 setActiveStory(st);
                 setStories((prev) => prev.map((x) => (x.id === st.id ? st : x)));
-              }}
-              onStartJob={setActiveJob}
-              onFeedback={(msg) => {
-                setError(null);
-                setFeedback(msg);
-              }}
-              onError={setError}
-            />
-          ) : tool === "studio3d" ? (
-            <Studio3DView
-              brand={activeBrand}
-              setupStatus={setupStatus}
-              scenes={scenes3d}
-              activeScene={activeScene3d}
-              onSelectScene={setActiveScene3d}
-              onSceneCreated={(sc) => {
-                setScenes3d((prev) => [sc, ...prev]);
-                setActiveScene3d(sc);
-              }}
-              onSceneUpdated={(sc) => {
-                setActiveScene3d(sc);
-                setScenes3d((prev) => prev.map((x) => (x.id === sc.id ? sc : x)));
               }}
               onStartJob={setActiveJob}
               onFeedback={(msg) => {

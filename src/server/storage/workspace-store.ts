@@ -14,16 +14,16 @@ import {
   BrandProfileSchema,
   PostProjectSchema,
   ReelProjectSchema,
-  Scene3DProjectSchema,
   StoryFilmProjectSchema,
   StoryProjectSchema,
+  VisualAssetSchema,
   type BrandAvatar,
   type BrandProfile,
   type PostProject,
   type ReelProject,
-  type Scene3DProject,
   type StoryFilmProject,
   type StoryProject,
+  type VisualAsset,
 } from "../../shared/types.ts";
 
 export function slugifyName(value: string): string {
@@ -51,7 +51,7 @@ export class WorkspaceStore {
   private readonly postsDir: string;
   private readonly storiesDir: string;
   private readonly storyFilmsDir: string;
-  private readonly scenes3dDir: string;
+  private readonly visualsDir: string;
   private readonly avatarsDir: string;
   readonly uploadsDir: string;
   readonly audioDir: string;
@@ -64,7 +64,7 @@ export class WorkspaceStore {
     this.postsDir = path.join(this.workspaceDir, "posts");
     this.storiesDir = path.join(this.workspaceDir, "stories");
     this.storyFilmsDir = path.join(this.workspaceDir, "storyfilms");
-    this.scenes3dDir = path.join(this.workspaceDir, "scenes3d");
+    this.visualsDir = path.join(this.workspaceDir, "visuals");
     this.avatarsDir = path.join(this.workspaceDir, "avatars");
     this.uploadsDir = path.join(this.workspaceDir, "uploads");
     this.audioDir = path.join(this.workspaceDir, "audio");
@@ -77,7 +77,7 @@ export class WorkspaceStore {
       this.postsDir,
       this.storiesDir,
       this.storyFilmsDir,
-      this.scenes3dDir,
+      this.visualsDir,
       this.avatarsDir,
       this.uploadsDir,
       this.audioDir,
@@ -318,38 +318,41 @@ export class WorkspaceStore {
     return parsed;
   }
 
-  // --- 3D Scenes (@remotion/three + Sculta) ---
-  listScenes3D(brandId?: string): Scene3DProject[] {
-    const files = readdirSync(this.scenes3dDir).filter((f) => f.endsWith(".json"));
-    const items: Scene3DProject[] = [];
+  // --- Higgsfield-Style AI Visual Studio Assets (2D/3D Renders & AI Video Clips) ---
+  listVisualAssets(brandId?: string): VisualAsset[] {
+    const files = readdirSync(this.visualsDir).filter((f) => f.endsWith(".json"));
+    const items: VisualAsset[] = [];
     for (const file of files) {
       try {
-        const parsed = Scene3DProjectSchema.parse(
-          JSON.parse(readFileSync(path.join(this.scenes3dDir, file), "utf8")),
+        const parsed = VisualAssetSchema.parse(
+          JSON.parse(readFileSync(path.join(this.visualsDir, file), "utf8")),
         );
         if (!brandId || parsed.brandId === brandId) items.push(parsed);
       } catch {
         // Skip invalid files
       }
     }
-    return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  getScene3D(id: string): Scene3DProject | null {
+  getVisualAsset(id: string): VisualAsset | null {
     const safeId = this.assertId(id);
-    const filePath = path.join(this.scenes3dDir, `${safeId}.json`);
+    const filePath = path.join(this.visualsDir, `${safeId}.json`);
     if (!existsSync(filePath)) return null;
-    return Scene3DProjectSchema.parse(JSON.parse(readFileSync(filePath, "utf8")));
+    return VisualAssetSchema.parse(JSON.parse(readFileSync(filePath, "utf8")));
   }
 
-  saveScene3D(scene: Scene3DProject): Scene3DProject {
-    const parsed = Scene3DProjectSchema.parse({
-      ...scene,
-      updatedAt: new Date().toISOString(),
-    });
+  saveVisualAsset(asset: VisualAsset): VisualAsset {
+    const parsed = VisualAssetSchema.parse(asset);
     const safeId = this.assertId(parsed.id);
-    this.writeJsonAtomic(path.join(this.scenes3dDir, `${safeId}.json`), parsed);
+    this.writeJsonAtomic(path.join(this.visualsDir, `${safeId}.json`), parsed);
     return parsed;
+  }
+
+  deleteVisualAsset(id: string): void {
+    const safeId = this.assertId(id);
+    const filePath = path.join(this.visualsDir, `${safeId}.json`);
+    if (existsSync(filePath)) unlinkSync(filePath);
   }
 
   // --- Persistent Brand Avatars ---

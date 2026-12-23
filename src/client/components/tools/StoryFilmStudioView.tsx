@@ -2,10 +2,10 @@ import React, { useEffect, useState } from "react";
 import { Player } from "@remotion/player";
 import {
   Clapperboard,
-  Cpu,
   Download,
   Film,
   FolderUp,
+  Image as ImageIcon,
   Loader2,
   Mic,
   Palette,
@@ -19,19 +19,19 @@ import {
   estimateAiVideoClipCost,
 } from "../../../shared/ai-video-pricing.ts";
 import { MARKETING_ANGLE_LIST } from "../../../shared/marketing-frameworks.ts";
+import { VISUAL_STYLE_LIST } from "../../../shared/visual-styles.ts";
 import type {
   AiVideoQuality,
-  AvatarEmotion,
   BrandAvatar,
   BrandProfile,
   MarketingAngle,
-  SetupStatus,
   StoryCameraMove,
   StoryFilmAspect,
   StoryFilmProject,
   StoryFilmShot,
-  StoryProp3D,
   StoryShotEngine,
+  VisualAsset,
+  VisualStylePreset,
 } from "../../../shared/types.ts";
 import { StoryFilmVideo } from "../../../remotion/StoryFilmVideo.tsx";
 import { api, type RenderJob } from "../../api.ts";
@@ -39,42 +39,25 @@ import { api, type RenderJob } from "../../api.ts";
 const GEMINI_VOICES = ["Zephyr", "Kore", "Leda", "Puck", "Aoede", "Fenrir"];
 
 const ENGINE_LABELS: Record<StoryShotEngine, string> = {
-  "avatar-3d": "Avatar 3D ($0)",
-  "product-3d": "Producto 3D ($0)",
-  "motion-title": "Título Motion ($0)",
-  "ai-video": "Video IA · Gemini Omni",
-};
-
-const EMOTION_LABELS: Record<AvatarEmotion, string> = {
-  excited: "Emocionado",
-  confident: "Seguro",
-  happy: "Feliz",
-  surprised: "Sorprendido",
-  thinking: "Pensativo",
+  "visual-scene": "Escena 2D/3D (Imagen + Ken Burns)",
+  "ai-video": "Video Cine IA · Gemini Omni",
+  "motion-title": "Título Motion Editorial ($0)",
 };
 
 const CAMERA_LABELS: Record<StoryCameraMove, string> = {
   "dolly-in": "Acercamiento (Dolly-in)",
-  "close-up": "Primer plano (Close-up)",
-  orbit: "Órbita 3D",
-  "hero-sweep": "Barrido cinemático",
-  "wide-stage": "Plano general",
-};
-
-const PROP_LABELS: Record<StoryProp3D, string> = {
-  none: "Sin objeto 3D",
-  "gift-box": "Caja de empaque 3D",
-  bottle: "Botella con etiqueta 3D",
-  "floating-card": "Sticker / Tarjeta 3D",
-  "sculta-glb": "Modelo .glb (Sculta)",
+  "zoom-out": "Alejamiento suave (Zoom-out)",
+  "pan-left": "Paneo izquierda",
+  "pan-right": "Paneo derecha",
+  static: "Estático",
 };
 
 interface StoryFilmStudioViewProps {
   brand: BrandProfile;
-  setupStatus: SetupStatus | null;
   storyFilms: StoryFilmProject[];
   activeFilm: StoryFilmProject | null;
   avatars: BrandAvatar[];
+  visuals: VisualAsset[];
   onSelectFilm: (film: StoryFilmProject) => void;
   onFilmCreated: (film: StoryFilmProject) => void;
   onFilmUpdated: (film: StoryFilmProject) => void;
@@ -85,10 +68,10 @@ interface StoryFilmStudioViewProps {
 
 export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
   brand,
-  setupStatus,
   storyFilms,
   activeFilm,
   avatars,
+  visuals,
   onSelectFilm,
   onFilmCreated,
   onFilmUpdated,
@@ -110,6 +93,30 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
 
   const activeShot =
     activeFilm?.renderProps.shots[activeShotIdx] ?? activeFilm?.renderProps.shots[0] ?? null;
+
+  const localImages: Array<{ label: string; url: string }> = [
+    ...visuals
+      .filter((v) => v.kind === "image")
+      .map((v) => ({ label: `Galería IA: ${v.title.slice(0, 28)}`, url: v.url })),
+    ...brand.sources
+      .filter((s) => s.kind === "local_photo" && s.localPath)
+      .map((s) => ({
+        label: `Foto: ${s.title.slice(0, 28)}`,
+        url: `/workspace-files/${s.localPath}`,
+      })),
+  ];
+
+  const localVideos: Array<{ label: string; url: string }> = [
+    ...visuals
+      .filter((v) => v.kind === "video")
+      .map((v) => ({ label: `Video IA: ${v.title.slice(0, 28)}`, url: v.url })),
+    ...brand.sources
+      .filter((s) => s.kind === "local_video" && s.localPath)
+      .map((s) => ({
+        label: `Clip: ${s.title.slice(0, 28)}`,
+        url: `/workspace-files/${s.localPath}`,
+      })),
+  ];
 
   const persistFilm = async (updated: StoryFilmProject) => {
     onFilmUpdated(updated);
@@ -152,7 +159,7 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
       setPremise("");
       setActiveShotIdx(0);
       onFeedback(
-        `Video-Historia 3D creada con ${storyFilm.renderProps.shots.length} planos (Shot Routing activo).`,
+        `Video-Historia creada con ${storyFilm.renderProps.shots.length} planos (Shot Routing activo).`,
       );
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
@@ -191,15 +198,13 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
     const newShot: StoryFilmShot = {
       id: `shot-${Date.now().toString(36)}`,
       title: `Plano ${nextIdx}`,
-      engine: "avatar-3d",
+      engine: "visual-scene",
       durationSeconds: 4,
       eyebrow: `ESCENA ${nextIdx}`,
       onScreenHeadline: "Nuevo giro de la historia",
       dialogue: "Cuéntale a tu audiencia el detalle que hace inolvidable esta experiencia.",
-      emotion: "confident",
       cameraMove: "dolly-in",
-      prop3d: "gift-box",
-      scultaPipeCode: "",
+      visualStylePreset: "product-3d-octane",
       aiVideoPrompt: "",
       aiVideoQuality: "720p",
       aiVideoMuted: true,
@@ -258,6 +263,77 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
     }
   };
 
+  const handleGenerateShotImage = async () => {
+    if (!activeFilm || !activeShot) return;
+    setBusy("shot-image");
+    try {
+      const res = await api.generateShotImage(activeFilm.id, {
+        shotId: activeShot.id,
+        prompt:
+          activeShot.aiVideoPrompt.trim() ||
+          `${activeShot.onScreenHeadline || activeShot.title}. ${activeShot.dialogue}`.trim(),
+        stylePreset: activeShot.visualStylePreset ?? "product-3d-octane",
+        referenceImageUrls: activeFilm.renderProps.avatarImageUrl
+          ? [activeFilm.renderProps.avatarImageUrl]
+          : [],
+      });
+      onFilmUpdated(res.storyFilm);
+      onFeedback(res.message);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleGenerateShotAiVideo = async () => {
+    if (!activeFilm || !activeShot) return;
+    setBusy("ai-video");
+    try {
+      const res = await api.generateShotVideo(activeFilm.id, {
+        shotId: activeShot.id,
+        prompt:
+          activeShot.aiVideoPrompt.trim() ||
+          `${activeShot.onScreenHeadline || activeShot.title}. ${activeShot.dialogue}`.trim(),
+        quality: activeShot.aiVideoQuality ?? "720p",
+        durationSeconds: activeShot.durationSeconds,
+        firstFrameUrl: activeShot.aiVideoFirstFrameSrc || activeShot.visualImageSrc || undefined,
+        lastFrameUrl: activeShot.aiVideoLastFrameSrc || undefined,
+      });
+      onFilmUpdated(res.storyFilm);
+      onFeedback(res.message);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleUploadShotMedia = async (
+    files: FileList | null,
+    slot: "visual" | "first" | "last" | "mp4",
+  ) => {
+    const file = files?.[0];
+    if (!file || !activeFilm || !activeShot) return;
+    setBusy(`upload-${slot}`);
+    try {
+      const res = await api.uploadLocalFile({
+        file,
+        category: slot === "mp4" ? "videos" : "photos",
+        brandSlug: brand.slug,
+      });
+      if (slot === "visual") updateActiveShot({ engine: "visual-scene", visualImageSrc: res.publicUrl });
+      if (slot === "first") updateActiveShot({ aiVideoFirstFrameSrc: res.publicUrl });
+      if (slot === "last") updateActiveShot({ aiVideoLastFrameSrc: res.publicUrl });
+      if (slot === "mp4") updateActiveShot({ engine: "ai-video", aiVideoSrc: res.publicUrl });
+      onFeedback(`Archivo cargado en el plano (${file.name}).`);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleSynthesizeVoice = async () => {
     if (!activeFilm) return;
     setBusy("voice");
@@ -274,115 +350,8 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
       });
       onFilmUpdated(res.storyFilm);
       onFeedback(
-        `Voz, Lip-Sync 3D y subtítulos sincronizados (${res.durationSeconds.toFixed(1)}s · ${res.storyFilm.renderProps.captions.length} palabras).`,
+        `Voz y subtítulos sincronizados (${res.durationSeconds.toFixed(1)}s · ${res.storyFilm.renderProps.captions.length} palabras).`,
       );
-    } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleCompileShotSculta = async () => {
-    if (!activeFilm || !activeShot) return;
-    setBusy("sculta");
-    try {
-      const res = await api.compileShotSculta(
-        activeFilm.id,
-        activeShot.id,
-        activeShot.scultaPipeCode,
-      );
-      onFilmUpdated(res.storyFilm);
-      onFeedback(res.message);
-    } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleUploadShotGlb = async (files: FileList | null) => {
-    const file = files?.[0];
-    if (!file || !activeFilm || !activeShot) return;
-    setBusy("upload-glb");
-    try {
-      const res = await api.uploadLocalFile({
-        file,
-        category: "models",
-        brandSlug: brand.slug,
-      });
-      updateActiveShot({ prop3d: "sculta-glb", glbSrc: res.publicUrl });
-      onFeedback(`Prop 3D .glb cargado en el plano «${activeShot.title}».`);
-    } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleUploadShotFrame = async (
-    files: FileList | null,
-    slot: "first" | "last",
-  ) => {
-    const file = files?.[0];
-    if (!file || !activeFilm || !activeShot) return;
-    setBusy(`upload-frame-${slot}`);
-    try {
-      const res = await api.uploadLocalFile({
-        file,
-        category: "photos",
-        brandSlug: brand.slug,
-      });
-      if (slot === "first") {
-        updateActiveShot({ aiVideoFirstFrameSrc: res.publicUrl });
-        onFeedback(`Fotograma inicial cargado (${file.name}).`);
-      } else {
-        updateActiveShot({ aiVideoLastFrameSrc: res.publicUrl });
-        onFeedback(`Fotograma final cargado (${file.name}).`);
-      }
-    } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleUploadShotMp4 = async (files: FileList | null) => {
-    const file = files?.[0];
-    if (!file || !activeFilm || !activeShot) return;
-    setBusy("upload-mp4");
-    try {
-      const res = await api.uploadLocalFile({
-        file,
-        category: "videos",
-        brandSlug: brand.slug,
-      });
-      updateActiveShot({ engine: "ai-video", aiVideoSrc: res.publicUrl });
-      onFeedback(`Clip .mp4 cargado en el plano «${activeShot.title}» (${file.name}).`);
-    } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleGenerateShotAiVideo = async () => {
-    if (!activeFilm || !activeShot) return;
-    setBusy("ai-video");
-    try {
-      const promptToSend =
-        activeShot.aiVideoPrompt.trim() ||
-        `${activeShot.onScreenHeadline || activeShot.title}. ${activeShot.dialogue}`.trim();
-      const res = await api.generateShotVideo(activeFilm.id, {
-        shotId: activeShot.id,
-        prompt: promptToSend,
-        quality: activeShot.aiVideoQuality ?? "720p",
-        durationSeconds: activeShot.durationSeconds,
-        firstFrameUrl: activeShot.aiVideoFirstFrameSrc || undefined,
-        lastFrameUrl: activeShot.aiVideoLastFrameSrc || undefined,
-      });
-      onFilmUpdated(res.storyFilm);
-      onFeedback(res.message);
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -396,9 +365,7 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
     try {
       const { job } = await api.startStoryFilmRender(activeFilm.id);
       onStartJob(job);
-      onFeedback(
-        `Renderizando Video-Historia 3D MP4 (${activeFilm.aspectRatio}) con WebGL ANGLE...`,
-      );
+      onFeedback(`Renderizando Video-Historia MP4 (${activeFilm.aspectRatio})...`);
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -414,12 +381,12 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
-      {/* LEFT RAIL: Story Premise + Shot-Routing Generator + Library */}
+      {/* LEFT RAIL */}
       <div className="space-y-5 lg:col-span-3">
         <div className="space-y-3 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-sm font-bold text-[var(--rf-ink)]">
-              Nueva Video-Historia 3D
+              Nueva Video-Historia
             </h2>
             <button
               disabled={busy !== null}
@@ -439,7 +406,7 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
             rows={3}
             value={premise}
             onChange={(e) => setPremise(e.target.value)}
-            placeholder="Cuenta la premisa de tu historia (ej. Cómo un cliente convirtió su empaque común en un unboxing inolvidable...)"
+            placeholder="Cuenta la premisa de tu historia (ej. Cómo un empaque personalizado convirtió una compra en contenido viral...)"
             className="w-full resize-none rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] p-2.5 text-xs leading-relaxed"
           />
 
@@ -481,19 +448,21 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
             ))}
           </select>
 
-          <select
-            aria-label="Avatar 3D protagonista"
-            value={selectedAvatarId}
-            onChange={(e) => setSelectedAvatarId(e.target.value)}
-            className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-2.5 py-2 text-xs font-semibold"
-          >
-            <option value="">Presentador 3D de marca (automático)</option>
-            {avatars.map((av) => (
-              <option key={av.id} value={av.id}>
-                Avatar 3D: {av.name} ({av.role})
-              </option>
-            ))}
-          </select>
+          {avatars.length > 0 ? (
+            <select
+              aria-label="Avatar presentador"
+              value={selectedAvatarId}
+              onChange={(e) => setSelectedAvatarId(e.target.value)}
+              className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-2.5 py-2 text-xs font-semibold"
+            >
+              <option value="">Sin avatar superpuesto</option>
+              {avatars.map((av) => (
+                <option key={av.id} value={av.id}>
+                  Avatar: {av.name} ({av.role})
+                </option>
+              ))}
+            </select>
+          ) : null}
 
           <button
             disabled={busy !== null}
@@ -505,17 +474,17 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
             ) : (
               <Clapperboard className="h-3.5 w-3.5" strokeWidth={1.75} />
             )}
-            Generar Video-Historia 3D
+            Generar Video-Historia
           </button>
         </div>
 
         <div className="space-y-2 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
           <h2 className="font-display text-sm font-bold text-[var(--rf-ink)]">
-            Historias 3D guardadas ({storyFilms.length})
+            Historias guardadas ({storyFilms.length})
           </h2>
           {storyFilms.length === 0 ? (
             <p className="text-xs text-[var(--rf-muted)]">
-              Crea tu primera Video-Historia 3D con storyboard por planos, avatar 3D expresivo y objetos Sculta.
+              Crea tu primera Video-Historia combinando imágenes 2D/3D (Nano Banana 3), clips de Video Cine IA (Gemini Omni / Flow) y títulos cinéticos.
             </p>
           ) : (
             <div className="max-h-72 space-y-1.5 overflow-y-auto">
@@ -548,7 +517,7 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
         </div>
       </div>
 
-      {/* CENTER STAGE: Live 3D StoryFilm Player + Shot Routing Storyboard Strip */}
+      {/* CENTER STAGE */}
       <div className="flex flex-col items-center lg:col-span-5">
         {activeFilm ? (
           <div className="w-full space-y-4">
@@ -573,13 +542,12 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11px] font-semibold text-[var(--rf-muted)]">
                 <span>{activeFilm.aspectRatio}</span>
                 <span>·</span>
-                <span>{activeFilm.renderProps.avatarName}</span>
+                <span>{activeFilm.renderProps.shots.length} planos</span>
                 <span>·</span>
                 <span>{activeFilm.renderProps.durationSeconds}s totales</span>
               </div>
             </div>
 
-            {/* Interactive Storyboard Timeline Strip (Shot Routing) */}
             <div className="rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -587,7 +555,7 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
                     Storyboard por planos (Shot Routing)
                   </h3>
                   <p className="text-[11px] text-[var(--rf-muted)]">
-                    Haz clic en un plano para elegir su motor, emoción 3D, cámara o prop Sculta.
+                    Combina renders 2D/3D (Nano Banana), Video Cine IA (Gemini Omni / Flow) y títulos.
                   </p>
                 </div>
                 {activeFilm.renderProps.shots.length < 8 ? (
@@ -625,8 +593,12 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
                       <div className="mt-1.5 truncate text-[11px] font-bold text-[var(--rf-ink)]">
                         {shot.title}
                       </div>
-                      <div className="mt-1 text-[10px] font-semibold text-[var(--rf-accent)]">
-                        {ENGINE_LABELS[shot.engine]}
+                      <div className="mt-1 truncate text-[10px] font-semibold text-[var(--rf-accent)]">
+                        {shot.engine === "ai-video"
+                          ? "Video IA"
+                          : shot.engine === "motion-title"
+                            ? "Título Motion"
+                            : "Visual 2D/3D"}
                       </div>
                     </button>
                   );
@@ -638,48 +610,31 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
           <div className="flex min-h-[420px] w-full flex-col items-center justify-center rounded-[18px] border border-[var(--rf-border)] bg-[var(--rf-stage)] p-8 text-center">
             <Clapperboard className="h-10 w-10 text-[var(--rf-muted)]" strokeWidth={1.5} />
             <h3 className="mt-3 font-display text-base font-bold text-[var(--rf-ink)]">
-              Estudio de Video-Historias 3D
+              Estudio de Video-Historias
             </h3>
             <p className="mt-1 max-w-sm text-xs leading-relaxed text-[var(--rf-muted)]">
-              Escribe una premisa narrativa a la izquierda para generar un guion por planos con tu avatar 3D actuando con Lip-Sync, cámara dinámica y objetos 3D.
+              Escribe una premisa a la izquierda para armar un guion por planos usando tus renders 2D/3D de Nano Banana 3, clips de Gemini Omni / Google Flow, voz expresiva y subtítulos.
             </p>
           </div>
         )}
       </div>
 
-      {/* RIGHT INSPECTOR: Art Direction + Active Shot Routing + Voice/Lip-Sync + Export */}
+      {/* RIGHT INSPECTOR */}
       <div className="space-y-4 lg:col-span-4">
         {activeFilm && activeShot ? (
           <>
-            {/* AI Art Direction */}
             <div className="space-y-2.5 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-display text-xs font-bold">
                   <Palette className="h-3.5 w-3.5 text-[var(--rf-accent)]" strokeWidth={1.75} />
                   Dirección visual: {activeFilm.renderProps.artDirection?.styleName || "Estudio IA"}
                 </span>
-                <select
-                  aria-label="Cambiar Avatar 3D"
-                  value={activeFilm.avatarId || ""}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    void persistFilm({ ...activeFilm, avatarId: nextId || undefined });
-                  }}
-                  className="max-w-[140px] rounded-full border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-2 py-0.5 text-[10px] font-semibold"
-                >
-                  <option value="">Avatar auto</option>
-                  {avatars.map((av) => (
-                    <option key={av.id} value={av.id}>
-                      {av.name}
-                    </option>
-                  ))}
-                </select>
               </div>
               <div className="flex items-center gap-2">
                 <input
                   value={designPrompt}
                   onChange={(e) => setDesignPrompt(e.target.value)}
-                  placeholder="Ej. Más nocturno, cálido Pixar, minimal..."
+                  placeholder="Ej. Más nocturno, cálido editorial, minimal..."
                   className="min-w-0 flex-1 rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-2.5 py-1.5 text-xs"
                 />
                 <button
@@ -697,7 +652,6 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
               </div>
             </div>
 
-            {/* Active Shot Editor */}
             <div className="space-y-3 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-display text-sm font-bold text-[var(--rf-ink)]">
@@ -751,29 +705,120 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
                 </label>
               </div>
 
-              {activeShot.engine === "ai-video" ? (
-                /* BYOK AI Video (Gemini Omni 1.2 Flash + First/Last Frame + Cost Estimator + Flow MP4) */
+              {activeShot.engine === "visual-scene" ? (
+                <div className="space-y-2.5 rounded-[12px] border border-[var(--rf-border-strong)] bg-[var(--rf-surface-subtle)] p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--rf-ink)]">
+                      <ImageIcon className="h-3.5 w-3.5 text-[var(--rf-accent)]" strokeWidth={1.75} />
+                      Escena 2D / Render 3D (Nano Banana 3)
+                    </span>
+                    <span className="rounded-full bg-[var(--rf-accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--rf-accent)]">
+                      ~$0.04 USD
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      aria-label="Estilo 2D/3D"
+                      value={activeShot.visualStylePreset ?? "product-3d-octane"}
+                      onChange={(e) =>
+                        updateActiveShot({
+                          visualStylePreset: e.target.value as VisualStylePreset,
+                        })
+                      }
+                      className="rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] px-2 py-1.5 text-[11px] font-semibold"
+                    >
+                      {VISUAL_STYLE_LIST.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      aria-label="Movimiento Ken Burns"
+                      value={activeShot.cameraMove}
+                      onChange={(e) =>
+                        updateActiveShot({ cameraMove: e.target.value as StoryCameraMove })
+                      }
+                      className="rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] px-2 py-1.5 text-[11px] font-semibold"
+                    >
+                      {(Object.keys(CAMERA_LABELS) as StoryCameraMove[]).map((k) => (
+                        <option key={k} value={k}>
+                          {CAMERA_LABELS[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <textarea
+                    rows={2}
+                    value={activeShot.aiVideoPrompt}
+                    onChange={(e) => updateActiveShot({ aiVideoPrompt: e.target.value })}
+                    placeholder="Prompt visual 2D/3D para generar este plano..."
+                    className="w-full rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] p-2 text-xs text-[var(--rf-ink)]"
+                  />
+
+                  {localImages.length > 0 ? (
+                    <select
+                      aria-label="Elegir imagen de la galería"
+                      value={activeShot.visualImageSrc ?? ""}
+                      onChange={(e) =>
+                        updateActiveShot({ visualImageSrc: e.target.value || undefined })
+                      }
+                      className="w-full rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] px-2 py-1.5 text-[11px] font-semibold"
+                    >
+                      <option value="">Elegir de tu galería / fotos...</option>
+                      {localImages.map((img) => (
+                        <option key={img.url} value={img.url}>
+                          {img.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      disabled={busy !== null}
+                      onClick={handleGenerateShotImage}
+                      className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--rf-accent)] px-3 py-2 text-[11px] font-bold text-white hover:bg-[var(--rf-accent-hover)] disabled:opacity-45"
+                    >
+                      {busy === "shot-image" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      )}
+                      Generar 2D/3D (~$0.04)
+                    </button>
+                    <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[var(--rf-border-strong)] bg-[var(--rf-surface)] px-2.5 py-2 text-[11px] font-semibold hover:border-[var(--rf-ink)]">
+                      <FolderUp className="h-3 w-3" strokeWidth={1.75} />
+                      Subir foto
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => void handleUploadShotMedia(e.target.files, "visual")}
+                      />
+                    </label>
+                  </div>
+                </div>
+              ) : activeShot.engine === "ai-video" ? (
                 (() => {
                   const est = estimateAiVideoClipCost({
                     quality: activeShot.aiVideoQuality ?? "720p",
                     durationSeconds: activeShot.durationSeconds,
                     hasTwoKeyframes: Boolean(
-                      activeShot.aiVideoFirstFrameSrc && activeShot.aiVideoLastFrameSrc,
+                      (activeShot.aiVideoFirstFrameSrc || activeShot.visualImageSrc) &&
+                        activeShot.aiVideoLastFrameSrc,
                     ),
                   });
-                  const localBrandPhotos = brand.sources
-                    .filter((s) => s.kind === "local_photo" && s.localPath)
-                    .map((s) => ({
-                      label: s.title,
-                      url: `/workspace-files/${s.localPath}`,
-                    }));
 
                   return (
                     <div className="space-y-2.5 rounded-[12px] border border-[var(--rf-border-strong)] bg-[var(--rf-surface-subtle)] p-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--rf-ink)]">
                           <Film className="h-3.5 w-3.5 text-[var(--rf-accent)]" strokeWidth={1.75} />
-                          Video IA · Gemini Omni 1.2
+                          Video Cine IA · Gemini Omni 1.2
                         </span>
                         <span className="rounded-full bg-[var(--rf-accent-soft)] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[var(--rf-accent)]">
                           ~${est.estimatedUsd.toFixed(2)} USD ({est.clampedSeconds}s)
@@ -796,93 +841,60 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
                       </select>
 
                       <p className="text-[10px] leading-snug text-[var(--rf-muted)]">
-                        Con tus $10/mes de Google AI Pro (AI Studio → Claim monthly credits) te rinde aprox.{" "}
+                        Con tus $10/mes de Google AI Pro te rinde aprox.{" "}
                         <strong className="text-[var(--rf-ink)]">{est.clipsPerTenUsd} planos</strong>{" "}
                         de {est.clampedSeconds}s en {activeShot.aiVideoQuality ?? "720p"}.
                       </p>
 
-                      <label className="block space-y-1 text-[11px] font-semibold text-[var(--rf-muted)]">
-                        <span>Prompt visual cinematográfico (cámara, luz, acción)</span>
-                        <textarea
-                          rows={3}
-                          value={activeShot.aiVideoPrompt}
-                          onChange={(e) => updateActiveShot({ aiVideoPrompt: e.target.value })}
-                          placeholder="Ej. Toma macro cinematográfica de una caja personalizada abriéndose sobre mesa cálida, luz natural lateral, movimiento suave dolly-in, sin texto..."
-                          className="w-full rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] p-2 text-xs leading-relaxed text-[var(--rf-ink)]"
-                        />
-                      </label>
+                      <textarea
+                        rows={3}
+                        value={activeShot.aiVideoPrompt}
+                        onChange={(e) => updateActiveShot({ aiVideoPrompt: e.target.value })}
+                        placeholder="Prompt visual cinematográfico (cámara, luz, acción)..."
+                        className="w-full rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] p-2 text-xs leading-relaxed text-[var(--rf-ink)]"
+                      />
 
-                      {/* Start & End Frame controls (Open Higgsfield / Gemini Omni workflow) */}
+                      {localVideos.length > 0 ? (
+                        <select
+                          aria-label="Usar clip de la galería"
+                          value={activeShot.aiVideoSrc ?? ""}
+                          onChange={(e) =>
+                            updateActiveShot({ aiVideoSrc: e.target.value || undefined })
+                          }
+                          className="w-full rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] px-2 py-1.5 text-[11px] font-semibold"
+                        >
+                          <option value="">Elegir clip .mp4 de tu galería...</option>
+                          {localVideos.map((v) => (
+                            <option key={v.url} value={v.url}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
+
                       <div className="grid grid-cols-2 gap-2">
-                        <div className="space-y-1">
-                          <span className="text-[10px] font-semibold text-[var(--rf-muted)]">
-                            Fotograma inicial (opc.)
-                          </span>
-                          {localBrandPhotos.length > 0 ? (
-                            <select
-                              aria-label="Fotograma inicial"
-                              value={activeShot.aiVideoFirstFrameSrc ?? ""}
-                              onChange={(e) =>
-                                updateActiveShot({
-                                  aiVideoFirstFrameSrc: e.target.value || undefined,
-                                })
-                              }
-                              className="w-full rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] px-2 py-1 text-[10px] font-semibold"
-                            >
-                              <option value="">Ninguno (Texto → Video)</option>
-                              {localBrandPhotos.map((p) => (
-                                <option key={p.url} value={p.url}>
-                                  {p.label}
-                                </option>
-                              ))}
-                            </select>
-                          ) : null}
-                          <label className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-dashed border-[var(--rf-border-strong)] bg-[var(--rf-surface)] py-1 text-[10px] font-semibold hover:border-[var(--rf-accent)]">
-                            <FolderUp className="h-3 w-3" strokeWidth={1.75} />
-                            {activeShot.aiVideoFirstFrameSrc ? "Inicio listo ✓" : "Subir inicio"}
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => void handleUploadShotFrame(e.target.files, "first")}
-                            />
-                          </label>
-                        </div>
-
-                        <div className="space-y-1">
-                          <span className="text-[10px] font-semibold text-[var(--rf-muted)]">
-                            Fotograma final (opc.)
-                          </span>
-                          {localBrandPhotos.length > 0 ? (
-                            <select
-                              aria-label="Fotograma final"
-                              value={activeShot.aiVideoLastFrameSrc ?? ""}
-                              onChange={(e) =>
-                                updateActiveShot({
-                                  aiVideoLastFrameSrc: e.target.value || undefined,
-                                })
-                              }
-                              className="w-full rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] px-2 py-1 text-[10px] font-semibold"
-                            >
-                              <option value="">Ninguno</option>
-                              {localBrandPhotos.map((p) => (
-                                <option key={p.url} value={p.url}>
-                                  {p.label}
-                                </option>
-                              ))}
-                            </select>
-                          ) : null}
-                          <label className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-dashed border-[var(--rf-border-strong)] bg-[var(--rf-surface)] py-1 text-[10px] font-semibold hover:border-[var(--rf-accent)]">
-                            <FolderUp className="h-3 w-3" strokeWidth={1.75} />
-                            {activeShot.aiVideoLastFrameSrc ? "Final listo ✓" : "Subir final"}
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => void handleUploadShotFrame(e.target.files, "last")}
-                            />
-                          </label>
-                        </div>
+                        <label className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-dashed border-[var(--rf-border-strong)] bg-[var(--rf-surface)] py-1 text-[10px] font-semibold hover:border-[var(--rf-accent)]">
+                          <FolderUp className="h-3 w-3" strokeWidth={1.75} />
+                          {activeShot.aiVideoFirstFrameSrc || activeShot.visualImageSrc
+                            ? "Inicio listo ✓"
+                            : "Subir inicio"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => void handleUploadShotMedia(e.target.files, "first")}
+                          />
+                        </label>
+                        <label className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-dashed border-[var(--rf-border-strong)] bg-[var(--rf-surface)] py-1 text-[10px] font-semibold hover:border-[var(--rf-accent)]">
+                          <FolderUp className="h-3 w-3" strokeWidth={1.75} />
+                          {activeShot.aiVideoLastFrameSrc ? "Final listo ✓" : "Subir final"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => void handleUploadShotMedia(e.target.files, "last")}
+                          />
+                        </label>
                       </div>
 
                       <label className="flex items-center gap-2 text-[11px] font-medium text-[var(--rf-ink)]">
@@ -891,7 +903,7 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
                           checked={activeShot.aiVideoMuted ?? true}
                           onChange={(e) => updateActiveShot({ aiVideoMuted: e.target.checked })}
                         />
-                        Silenciar audio del clip (recomendado si usas voz narrada)
+                        Silenciar audio del clip (recomendado con narración)
                       </label>
 
                       <div className="flex items-center gap-2">
@@ -914,74 +926,13 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
                             type="file"
                             accept="video/mp4,video/webm,video/quicktime"
                             className="hidden"
-                            onChange={(e) => void handleUploadShotMp4(e.target.files)}
+                            onChange={(e) => void handleUploadShotMedia(e.target.files, "mp4")}
                           />
                         </label>
                       </div>
-
-                      {activeShot.aiVideoSrc ? (
-                        <div className="text-[10px] font-semibold text-emerald-700">
-                          ✓ Clip listo en este plano ({activeShot.aiVideoSrc.split("/").pop()})
-                        </div>
-                      ) : null}
                     </div>
                   );
                 })()
-              ) : activeShot.engine !== "motion-title" ? (
-                <div className="grid grid-cols-2 gap-2">
-                  {activeShot.engine === "avatar-3d" ? (
-                    <label className="space-y-1 text-[11px] font-semibold text-[var(--rf-muted)]">
-                      <span>Emoción del Avatar</span>
-                      <select
-                        value={activeShot.emotion}
-                        onChange={(e) =>
-                          updateActiveShot({ emotion: e.target.value as AvatarEmotion })
-                        }
-                        className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-2 py-1.5 text-xs font-semibold text-[var(--rf-ink)]"
-                      >
-                        {(Object.keys(EMOTION_LABELS) as AvatarEmotion[]).map((k) => (
-                          <option key={k} value={k}>
-                            {EMOTION_LABELS[k]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : null}
-
-                  <label className="space-y-1 text-[11px] font-semibold text-[var(--rf-muted)]">
-                    <span>Cámara 3D</span>
-                    <select
-                      value={activeShot.cameraMove}
-                      onChange={(e) =>
-                        updateActiveShot({ cameraMove: e.target.value as StoryCameraMove })
-                      }
-                      className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-2 py-1.5 text-xs font-semibold text-[var(--rf-ink)]"
-                    >
-                      {(Object.keys(CAMERA_LABELS) as StoryCameraMove[]).map((k) => (
-                        <option key={k} value={k}>
-                          {CAMERA_LABELS[k]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="col-span-2 space-y-1 text-[11px] font-semibold text-[var(--rf-muted)]">
-                    <span>Objeto / Prop 3D en escena</span>
-                    <select
-                      value={activeShot.prop3d}
-                      onChange={(e) =>
-                        updateActiveShot({ prop3d: e.target.value as StoryProp3D })
-                      }
-                      className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] px-2 py-1.5 text-xs font-semibold text-[var(--rf-ink)]"
-                    >
-                      {(Object.keys(PROP_LABELS) as StoryProp3D[]).map((k) => (
-                        <option key={k} value={k}>
-                          {PROP_LABELS[k]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
               ) : null}
 
               <input
@@ -992,64 +943,16 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
               />
 
               <label className="block space-y-1 text-[11px] font-semibold text-[var(--rf-muted)]">
-                <span>Diálogo hablado (mueve la boca del Avatar 3D)</span>
+                <span>Diálogo narrado en este plano</span>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={activeShot.dialogue}
                   onChange={(e) => updateActiveShot({ dialogue: e.target.value })}
                   className="w-full rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] p-2 text-xs leading-relaxed text-[var(--rf-ink)]"
                 />
               </label>
-
-              {/* Optional Sculta-Pipe / .glb prop compiler for this shot */}
-              {activeShot.engine !== "motion-title" &&
-              activeShot.engine !== "ai-video" &&
-              activeShot.prop3d !== "none" ? (
-                <div className="space-y-2 rounded-[10px] border border-[var(--rf-border)] bg-[var(--rf-surface-subtle)] p-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-[var(--rf-ink)]">
-                      Prop 3D Sculta / .glb
-                    </span>
-                    <span className="text-[10px] font-semibold text-[var(--rf-muted)]">
-                      {setupStatus?.scultaInstalled ? "Sculta CLI listo" : "Sculta opcional"}
-                    </span>
-                  </div>
-                  <textarea
-                    rows={3}
-                    value={activeShot.scultaPipeCode}
-                    onChange={(e) => updateActiveShot({ scultaPipeCode: e.target.value })}
-                    placeholder="box(w=90, d=90, h=95) |> fillet(select=vertical_edges, r=8)"
-                    className="w-full rounded-lg border border-[var(--rf-border)] bg-[var(--rf-surface)] p-2 font-mono text-[10px]"
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      disabled={busy !== null}
-                      onClick={handleCompileShotSculta}
-                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-full bg-[var(--rf-ink)] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:opacity-90 disabled:opacity-45"
-                    >
-                      {busy === "sculta" ? (
-                        <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.75} />
-                      ) : (
-                        <Cpu className="h-3 w-3" strokeWidth={1.75} />
-                      )}
-                      Compilar Sculta
-                    </button>
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--rf-border-strong)] bg-[var(--rf-surface)] px-2.5 py-1.5 text-[11px] font-semibold hover:border-[var(--rf-ink)]">
-                      <FolderUp className="h-3 w-3" strokeWidth={1.75} />
-                      Subir .glb
-                      <input
-                        type="file"
-                        accept=".glb"
-                        className="hidden"
-                        onChange={(e) => void handleUploadShotGlb(e.target.files)}
-                      />
-                    </label>
-                  </div>
-                </div>
-              ) : null}
             </div>
 
-            {/* Voice, Lip-Sync & MP4 Export */}
             <div className="space-y-3 rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-4">
               <div className="grid grid-cols-2 gap-2">
                 <select
@@ -1090,7 +993,7 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
                 ) : (
                   <Mic className="h-3.5 w-3.5" strokeWidth={1.75} />
                 )}
-                Generar Voz + Lip-Sync 3D + Subtítulos
+                Generar Voz + Subtítulos sincronizados
               </button>
 
               <button
@@ -1121,7 +1024,7 @@ export const StoryFilmStudioView: React.FC<StoryFilmStudioViewProps> = ({
           </>
         ) : (
           <div className="rounded-[14px] border border-[var(--rf-border)] bg-[var(--rf-surface)] p-5 text-xs text-[var(--rf-muted)]">
-            Genera o selecciona una Video-Historia 3D para ajustar los planos del storyboard, emociones del avatar 3D, props Sculta y voz sincronizada.
+            Genera o selecciona una Video-Historia para editar cada plano, generar visuales 2D/3D (Nano Banana 3), clips de Video Cine IA (Gemini Omni / Flow) y exportar tu MP4 final.
           </div>
         )}
       </div>

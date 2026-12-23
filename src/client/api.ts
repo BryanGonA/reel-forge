@@ -1,7 +1,6 @@
 import type {
   AiVideoQuality,
   ArtDirection,
-  Avatar3DConfig,
   BackgroundTheme,
   BrandAvatar,
   BrandProfile,
@@ -9,13 +8,14 @@ import type {
   PostFormat,
   PostProject,
   ReelProject,
-  Scene3DPreset,
-  Scene3DProject,
   SetupStatus,
   SourceItem,
   StoryFilmAspect,
   StoryFilmProject,
   StoryProject,
+  VisualAsset,
+  VisualAssetAspect,
+  VisualStylePreset,
 } from "../shared/types.ts";
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -45,7 +45,7 @@ export interface MarketingAdvice {
 
 export interface RenderJob {
   id: string;
-  kind: "reel" | "post" | "story" | "scene3d" | "storyfilm";
+  kind: "reel" | "post" | "story" | "storyfilm";
   projectId: string;
   status: "queued" | "bundling" | "rendering" | "done" | "error";
   progress: number;
@@ -175,7 +175,7 @@ export const api = {
 
   redesignArtDirection: (payload: {
     brandId: string;
-    kind: "reel" | "post" | "story" | "scene3d" | "storyfilm";
+    kind: "reel" | "post" | "story" | "storyfilm";
     projectId: string;
     instruction?: string;
   }) =>
@@ -184,7 +184,6 @@ export const api = {
       reel?: ReelProject;
       post?: PostProject;
       story?: StoryProject;
-      scene?: Scene3DProject;
       storyFilm?: StoryFilmProject;
     }>("/api/ai/redesign", {
       method: "POST",
@@ -322,42 +321,44 @@ export const api = {
       method: "POST",
     }),
 
-  // --- 3D Studio (@remotion/three + Sculta) ---
-  listScenes3D: (brandId: string) =>
-    apiJson<{ scenes: Scene3DProject[] }>(`/api/scenes3d?brandId=${encodeURIComponent(brandId)}`),
+  // --- Higgsfield-Style AI Visual Studio (2D/3D Renders + Cinema Video) ---
+  listVisualAssets: (brandId: string) =>
+    apiJson<{ visuals: VisualAsset[] }>(`/api/visuals?brandId=${encodeURIComponent(brandId)}`),
 
-  generateScene3D: (payload: {
+  generateVisualImage: (payload: {
     brandId: string;
     prompt: string;
-    preset?: Scene3DPreset;
-    glbSrc?: string;
-    textureImageSrc?: string;
-    cameraMotion?: "orbit-360" | "hero-sweep" | "float-tilt";
-    lightingMood?: "studio-soft" | "dramatic-rim" | "warm-sunset";
+    stylePreset: VisualStylePreset;
+    aspectRatio: VisualAssetAspect;
+    transparentBackground?: boolean;
+    referenceImageUrls?: string[];
+    addToBrandPhotos?: boolean;
   }) =>
-    apiJson<{ scene: Scene3DProject }>("/api/scenes3d/generate", {
+    apiJson<{ ok: boolean; message: string; asset: VisualAsset }>("/api/visuals/generate-image", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 
-  updateScene3D: (sceneId: string, patch: Partial<Scene3DProject>) =>
-    apiJson<{ scene: Scene3DProject }>(`/api/scenes3d/${encodeURIComponent(sceneId)}`, {
-      method: "PUT",
-      body: JSON.stringify(patch),
-    }),
-
-  compileSculta: (sceneId: string, scultaPipeCode: string) =>
-    apiJson<{ ok: boolean; message: string; scene: Scene3DProject }>(
-      `/api/scenes3d/${encodeURIComponent(sceneId)}/compile-sculta`,
-      { method: "POST", body: JSON.stringify({ scultaPipeCode }) },
-    ),
-
-  startScene3DRender: (sceneId: string) =>
-    apiJson<{ job: RenderJob }>(`/api/scenes3d/${encodeURIComponent(sceneId)}/render`, {
+  generateVisualVideo: (payload: {
+    brandId: string;
+    prompt: string;
+    aspectRatio: StoryFilmAspect;
+    quality: AiVideoQuality;
+    durationSeconds: number;
+    firstFrameUrl?: string;
+    lastFrameUrl?: string;
+  }) =>
+    apiJson<{ ok: boolean; message: string; asset: VisualAsset }>("/api/visuals/generate-video", {
       method: "POST",
+      body: JSON.stringify(payload),
     }),
 
-  // --- 3D Video-Stories (Storyboard + Shot Routing + Lip-Sync) ---
+  deleteVisualAsset: (assetId: string) =>
+    apiJson<{ ok: boolean }>(`/api/visuals/${encodeURIComponent(assetId)}`, {
+      method: "DELETE",
+    }),
+
+  // --- Video-Stories (Storyboard + Shot Routing + AI Visuals / Video) ---
   listStoryFilms: (brandId: string) =>
     apiJson<{ storyFilms: StoryFilmProject[] }>(
       `/api/story-films?brandId=${encodeURIComponent(brandId)}`,
@@ -395,10 +396,18 @@ export const api = {
       { method: "POST", body: JSON.stringify(payload) },
     ),
 
-  compileShotSculta: (filmId: string, shotId: string, scultaPipeCode: string) =>
+  generateShotImage: (
+    filmId: string,
+    payload: {
+      shotId: string;
+      prompt: string;
+      stylePreset: VisualStylePreset;
+      referenceImageUrls?: string[];
+    },
+  ) =>
     apiJson<{ ok: boolean; message: string; storyFilm: StoryFilmProject }>(
-      `/api/story-films/${encodeURIComponent(filmId)}/compile-shot-sculta`,
-      { method: "POST", body: JSON.stringify({ shotId, scultaPipeCode }) },
+      `/api/story-films/${encodeURIComponent(filmId)}/generate-shot-image`,
+      { method: "POST", body: JSON.stringify(payload) },
     ),
 
   generateShotVideo: (
@@ -438,7 +447,6 @@ export const api = {
     role?: string;
     visualPrompt?: string;
     referenceImageUrl?: string;
-    avatar3d?: Avatar3DConfig;
     voiceName?: string;
     voiceStyle?: string;
   }) =>

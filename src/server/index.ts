@@ -11,11 +11,11 @@ import {
   PostFormatSchema,
   PostProjectSchema,
   ReelProjectSchema,
-  Scene3DPresetSchema,
-  Scene3DProjectSchema,
   StoryFilmAspectSchema,
   StoryFilmProjectSchema,
   StoryProjectSchema,
+  VisualAssetAspectSchema,
+  VisualStylePresetSchema,
 } from "../shared/types.ts";
 import { mapSurfaceToLegacyTheme } from "../shared/art-direction.ts";
 import {
@@ -29,15 +29,8 @@ import {
   generateMarketingAdvice,
   generateStoryArcProject,
 } from "./services/marketing-studio.ts";
-import {
-  buildScene3DProject,
-  compileScultaPipeToGlb,
-  generateScultaRecipe,
-} from "./services/studio-3d.ts";
-import {
-  buildDefaultAvatar3D,
-  generateStoryFilmProject,
-} from "./services/story-film-director.ts";
+import { generateVisualImageWithAI } from "./services/ai-visual-studio.ts";
+import { generateStoryFilmProject } from "./services/story-film-director.ts";
 import { generateAiVideoClip } from "./services/ai-video-generator.ts";
 import { runBrandOnboardingTurn, type OnboardingMessage } from "./services/onboarding-agent.ts";
 import { RenderRunner } from "./services/render-runner.ts";
@@ -613,7 +606,7 @@ export function createReelForgeServer(options?: {
       if (pathname === "/api/ai/redesign" && method === "POST") {
         const body = await readJsonBody<{
           brandId?: string;
-          kind?: "reel" | "post" | "story" | "scene3d" | "storyfilm";
+          kind?: "reel" | "post" | "story" | "storyfilm";
           projectId?: string;
           instruction?: string;
         }>(req);
@@ -623,11 +616,10 @@ export function createReelForgeServer(options?: {
           (body.kind !== "reel" &&
             body.kind !== "post" &&
             body.kind !== "story" &&
-            body.kind !== "scene3d" &&
             body.kind !== "storyfilm")
         ) {
           return sendJson(res, 400, {
-            error: "brandId, projectId, and kind (reel|post|story|scene3d|storyfilm) are required",
+            error: "brandId, projectId, and kind (reel|post|story|storyfilm) are required",
           });
         }
         const brand = store.getBrand(body.brandId);
@@ -673,26 +665,6 @@ export function createReelForgeServer(options?: {
           });
           const updated = store.saveStory({ ...story, artDirection });
           sendJson(res, 200, { artDirection, story: updated });
-          return;
-        }
-
-        if (body.kind === "scene3d") {
-          const scene = store.getScene3D(body.projectId);
-          if (!scene) return sendJson(res, 404, { error: "3D scene not found" });
-          const artDirection = await designArtDirectionWithAI({
-            brand,
-            topic: scene.title,
-            instruction: body.instruction,
-            previousSurface: scene.renderProps.artDirection?.surfaceStyle,
-            allowRealVideo: false,
-            apiKey: process.env.GEMINI_API_KEY,
-            textModel: process.env.GEMINI_TEXT_MODEL,
-          });
-          const updated = store.saveScene3D({
-            ...scene,
-            renderProps: { ...scene.renderProps, artDirection },
-          });
-          sendJson(res, 200, { artDirection, scene: updated });
           return;
         }
 
@@ -846,108 +818,195 @@ export function createReelForgeServer(options?: {
         }
       }
 
-      // --- Lightweight 3D Studio (@remotion/three + optional Sculta .glb) ---
-      if (pathname === "/api/scenes3d" && method === "GET") {
+      // --- Higgsfield-Style AI Visual Studio (2D/3D Renders via Nano Banana 3 + Cinema Video via Gemini Omni) ---
+      const resolveOptionalLocalAsset = (rawUrl?: string): string | undefined => {
+        if (!rawUrl?.trim()) return undefined;
+        const trimmed = rawUrl.trim();
+        if (!trimmed.startsWith("/workspace-files/")) {
+          throw new Error(
+            "Las imágenes de referencia deben ser archivos cargados en tu workspace local.",
+          );
+        }
+        const rel = decodeURIComponent(trimmed.slice("/workspace-files/".length));
+        return store.resolveSafePublicFilePath(rel);
+      };
+
+      if (pathname === "/api/visuals" && method === "GET") {
         const brandId = url.searchParams.get("brandId") || undefined;
-        sendJson(res, 200, { scenes: store.listScenes3D(brandId) });
+        sendJson(res, 200, { visuals: store.listVisualAssets(brandId) });
         return;
       }
 
-      if (pathname === "/api/scenes3d/generate" && method === "POST") {
+      if (pathname === "/api/visuals/generate-image" && method === "POST") {
         const body = await readJsonBody<{
           brandId?: string;
           prompt?: string;
-          preset?: string;
-          glbSrc?: string;
-          textureImageSrc?: string;
-          cameraMotion?: "orbit-360" | "hero-sweep" | "float-tilt";
-          lightingMood?: "studio-soft" | "dramatic-rim" | "warm-sunset";
+          stylePreset?: string;
+          aspectRatio?: string;
+          transparentBackground?: boolean;
+          referenceImageUrls?: string[];
+          addToBrandPhotos?: boolean;
         }>(req);
         if (!body.brandId) return sendJson(res, 400, { error: "brandId is required" });
         const brand = store.getBrand(body.brandId);
         if (!brand) return sendJson(res, 404, { error: "Brand not found" });
 
-        const presetParsed = Scene3DPresetSchema.safeParse(body.preset);
-        const recipe = await generateScultaRecipe({
+        const styleParsed = VisualStylePresetSchema.safeParse(body.stylePreset);
+        const stylePreset = styleParsed.success ? styleParsed.data : "product-3d-octane";
+        const aspectParsed = VisualAssetAspectSchema.safeParse(body.aspectRatio);
+        const aspectRatio = aspectParsed.success ? aspectParsed.data : "9:16";
+
+        let refPaths: string[] = [];
+        try {
+          refPaths = (body.referenceImageUrls ?? [])
+            .map((u) => resolveOptionalLocalAsset(u))
+            .filter((p): p is string => Boolean(p));
+        } catch (err) {
+          return sendJson(res, 400, {
+            ok: false,
+            message: err instanceof Error ? err.message : "Referencia local inválida.",
+          });
+        }
+
+        const safeSlug = slugifyName(brand.slug);
+        const assetId = `vis-${crypto.randomUUID().slice(0, 8)}`;
+        const pngRel = `uploads/${safeSlug}/photos/${assetId}-${Date.now()}.png`;
+        const pngFullPath = store.resolveSafeFilePath(pngRel);
+
+        const result = await generateVisualImageWithAI({
           brand,
-          prompt: body.prompt || `Empaque 3D de ${brand.name}`,
-          preferredPreset: presetParsed.success ? presetParsed.data : undefined,
+          prompt: body.prompt || "",
+          stylePreset,
+          aspectRatio,
+          transparentBackground: body.transparentBackground,
+          referenceImageLocalPaths: refPaths,
+          outputPngPath: pngFullPath,
           apiKey: process.env.GEMINI_API_KEY,
-          textModel: process.env.GEMINI_TEXT_MODEL,
         });
-        const scene = buildScene3DProject({
-          brand,
-          title: recipe.title,
-          preset: body.glbSrc
-            ? "custom-glb"
-            : presetParsed.success
-              ? presetParsed.data
-              : recipe.recommendedPreset,
-          headline: recipe.headline,
-          sublabel: recipe.sublabel,
-          textureImageSrc: body.textureImageSrc,
-          glbSrc: body.glbSrc,
-          scultaPrompt: body.prompt || "",
-          scultaPipeCode: recipe.scultaPipeCode,
-          cameraMotion: body.cameraMotion,
-          lightingMood: body.lightingMood,
+        if (!result.ok) {
+          sendJson(res, 400, result);
+          return;
+        }
+
+        const publicUrl = `/workspace-files/${pngRel}`;
+        const asset = store.saveVisualAsset({
+          id: assetId,
+          brandId: brand.id,
+          kind: "image",
+          title: (body.prompt || "Visual 2D/3D IA").trim().slice(0, 64),
+          prompt: (body.prompt || "").trim(),
+          stylePreset,
+          aspectRatio,
+          model: result.model,
+          url: publicUrl,
+          transparentBackground: Boolean(body.transparentBackground),
+          referenceImageUrl: body.referenceImageUrls?.[0],
+          estimatedUsd: result.estimatedUsd,
+          createdAt: new Date().toISOString(),
         });
-        store.saveScene3D(scene);
-        sendJson(res, 201, { scene });
+
+        if (body.addToBrandPhotos !== false) {
+          const latestBrand = store.getBrand(brand.id) ?? brand;
+          store.saveBrand({
+            ...latestBrand,
+            sources: [
+              {
+                id: `src-${assetId}`,
+                kind: "local_photo",
+                title: `IA · ${asset.title.slice(0, 42)}`,
+                localPath: pngRel,
+                images: [publicUrl],
+                createdAt: asset.createdAt,
+              },
+              ...latestBrand.sources,
+            ],
+          });
+        }
+
+        sendJson(res, 201, { ok: true, message: result.message, asset });
         return;
       }
 
-      const scene3dMatch = /^\/api\/scenes3d\/([a-zA-Z0-9_-]+)(?:\/(render|compile-sculta))?$/.exec(
-        pathname,
-      );
-      if (scene3dMatch?.[1]) {
-        const sceneId = scene3dMatch[1];
-        const action = scene3dMatch[2];
-        const scene = store.getScene3D(sceneId);
-        if (!scene) return sendJson(res, 404, { error: "3D scene not found" });
+      if (pathname === "/api/visuals/generate-video" && method === "POST") {
+        const body = await readJsonBody<{
+          brandId?: string;
+          prompt?: string;
+          aspectRatio?: string;
+          quality?: string;
+          durationSeconds?: number;
+          firstFrameUrl?: string;
+          lastFrameUrl?: string;
+        }>(req);
+        if (!body.brandId) return sendJson(res, 400, { error: "brandId is required" });
+        const brand = store.getBrand(body.brandId);
+        if (!brand) return sendJson(res, 404, { error: "Brand not found" });
 
-        if (!action && method === "PUT") {
-          const patch = await readJsonBody<Record<string, unknown>>(req);
-          const updated = store.saveScene3D(
-            Scene3DProjectSchema.parse({ ...scene, ...patch, id: sceneId }),
-          );
-          sendJson(res, 200, { scene: updated });
-          return;
-        }
-        if (action === "compile-sculta" && method === "POST") {
-          const body = await readJsonBody<{ scultaPipeCode?: string }>(req);
-          const brand = store.getBrand(scene.brandId);
-          const code = body.scultaPipeCode?.trim() || scene.scultaPipeCode;
-          const safeSlug = slugifyName(brand?.slug || "general");
-          const glbRel = `uploads/${safeSlug}/models/${scene.id}-${Date.now()}.glb`;
-          const glbFullPath = store.resolveSafeFilePath(glbRel);
-          const compiled = await compileScultaPipeToGlb({
-            scultaPipeCode: code,
-            tempDir: path.join(store.uploadsDir, ".sculta-tmp"),
-            outputGlbPath: glbFullPath,
+        let firstFrameLocalPath: string | undefined;
+        let lastFrameLocalPath: string | undefined;
+        try {
+          firstFrameLocalPath = resolveOptionalLocalAsset(body.firstFrameUrl);
+          lastFrameLocalPath = resolveOptionalLocalAsset(body.lastFrameUrl);
+        } catch (err) {
+          return sendJson(res, 400, {
+            ok: false,
+            message: err instanceof Error ? err.message : "Fotograma local inválido.",
           });
-          if (!compiled.ok) {
-            sendJson(res, 400, compiled);
-            return;
-          }
-          const latestScene = store.getScene3D(scene.id) ?? scene;
-          const updated = store.saveScene3D({
-            ...latestScene,
-            scultaPipeCode: code,
-            renderProps: {
-              ...latestScene.renderProps,
-              preset: "custom-glb",
-              glbSrc: `/workspace-files/${glbRel}`,
-            },
-          });
-          sendJson(res, 200, { ok: true, message: compiled.message, scene: updated });
+        }
+
+        const aspectParsed = StoryFilmAspectSchema.safeParse(body.aspectRatio);
+        const aspectRatio = aspectParsed.success ? aspectParsed.data : "9:16";
+        const qualityParsed = AiVideoQualitySchema.safeParse(body.quality);
+        const quality = qualityParsed.success ? qualityParsed.data : "720p";
+
+        const safeSlug = slugifyName(brand.slug);
+        const assetId = `vid-${crypto.randomUUID().slice(0, 8)}`;
+        const mp4Rel = `uploads/${safeSlug}/videos/${assetId}-${Date.now()}.mp4`;
+        const mp4FullPath = store.resolveSafeFilePath(mp4Rel);
+
+        const result = await generateAiVideoClip({
+          prompt: body.prompt || "",
+          aspectRatio,
+          durationSeconds: Number(body.durationSeconds ?? 5),
+          quality,
+          outputMp4Path: mp4FullPath,
+          firstFrameLocalPath,
+          lastFrameLocalPath,
+          apiKey: process.env.GEMINI_API_KEY,
+        });
+        if (!result.ok) {
+          sendJson(res, 400, result);
           return;
         }
-        if (action === "render" && method === "POST") {
-          const job = renderer.startScene3DRender(scene);
-          sendJson(res, 202, { job });
-          return;
-        }
+
+        const publicUrl = `/workspace-files/${mp4Rel}`;
+        const asset = store.saveVisualAsset({
+          id: assetId,
+          brandId: brand.id,
+          kind: "video",
+          title: (body.prompt || "Clip Cine IA").trim().slice(0, 64),
+          prompt: (body.prompt || "").trim(),
+          stylePreset: "product-3d-octane",
+          aspectRatio,
+          model: result.model,
+          url: publicUrl,
+          transparentBackground: false,
+          referenceImageUrl: body.firstFrameUrl?.trim() || undefined,
+          lastFrameImageUrl: body.lastFrameUrl?.trim() || undefined,
+          durationSeconds: result.durationSeconds,
+          quality,
+          estimatedUsd: result.estimatedUsd,
+          createdAt: new Date().toISOString(),
+        });
+
+        sendJson(res, 201, { ok: true, message: result.message, asset });
+        return;
+      }
+
+      const visualMatch = /^\/api\/visuals\/([a-zA-Z0-9_-]+)$/.exec(pathname);
+      if (visualMatch?.[1] && method === "DELETE") {
+        store.deleteVisualAsset(visualMatch[1]);
+        sendJson(res, 200, { ok: true });
+        return;
       }
 
       // --- Persistent Brand Avatars (Character Bible) ---
@@ -1075,7 +1134,7 @@ export function createReelForgeServer(options?: {
       }
 
       const storyFilmMatch =
-        /^\/api\/story-films\/([a-zA-Z0-9_-]+)(?:\/(voice|render|compile-shot-sculta|generate-shot-video))?$/.exec(
+        /^\/api\/story-films\/([a-zA-Z0-9_-]+)(?:\/(voice|render|generate-shot-image|generate-shot-video))?$/.exec(
           pathname,
         );
       if (storyFilmMatch?.[1]) {
@@ -1106,9 +1165,8 @@ export function createReelForgeServer(options?: {
             rp.aspectRatio = (candidate.aspectRatio as typeof rp.aspectRatio) || rp.aspectRatio;
             if (typeof candidate.avatarId === "string" && candidate.avatarId) {
               const av = store.getAvatar(candidate.avatarId);
-              const brand = store.getBrand(film.brandId);
-              if (av && brand) {
-                rp.avatar3d = buildDefaultAvatar3D(brand, av);
+              if (av) {
+                rp.avatarImageUrl = av.referenceImageUrl || undefined;
                 rp.avatarName = av.name;
               }
             }
@@ -1194,35 +1252,71 @@ export function createReelForgeServer(options?: {
           return;
         }
 
-        if (action === "compile-shot-sculta" && method === "POST") {
-          const body = await readJsonBody<{ shotId?: string; scultaPipeCode?: string }>(req);
+        if (action === "generate-shot-image" && method === "POST") {
+          const body = await readJsonBody<{
+            shotId?: string;
+            prompt?: string;
+            stylePreset?: string;
+            referenceImageUrls?: string[];
+          }>(req);
           const targetShot = film.renderProps.shots.find((s) => s.id === body.shotId);
           if (!targetShot) {
             return sendJson(res, 404, { error: "Shot not found in StoryFilm." });
           }
           const brand = store.getBrand(film.brandId);
-          const code = body.scultaPipeCode?.trim() || targetShot.scultaPipeCode;
-          const safeSlug = slugifyName(brand?.slug || "general");
+          if (!brand) return sendJson(res, 404, { error: "Brand not found" });
+
+          let refPaths: string[] = [];
+          try {
+            refPaths = (body.referenceImageUrls ?? [])
+              .map((u) => resolveOptionalLocalAsset(u))
+              .filter((p): p is string => Boolean(p));
+          } catch (err) {
+            return sendJson(res, 400, {
+              ok: false,
+              message: err instanceof Error ? err.message : "Referencia local inválida.",
+            });
+          }
+
+          const styleParsed = VisualStylePresetSchema.safeParse(body.stylePreset);
+          const stylePreset = styleParsed.success
+            ? styleParsed.data
+            : targetShot.visualStylePreset;
+          const promptToUse =
+            body.prompt?.trim() ||
+            targetShot.aiVideoPrompt.trim() ||
+            `${targetShot.onScreenHeadline || targetShot.title}. ${targetShot.dialogue}`.trim();
+
+          const safeSlug = slugifyName(brand.slug);
           const safeShot = slugifyName(targetShot.id);
-          const glbRel = `uploads/${safeSlug}/models/${film.id}-${safeShot}-${Date.now()}.glb`;
-          const glbFullPath = store.resolveSafeFilePath(glbRel);
-          const compiled = await compileScultaPipeToGlb({
-            scultaPipeCode: code,
-            tempDir: path.join(store.uploadsDir, ".sculta-tmp"),
-            outputGlbPath: glbFullPath,
+          const pngRel = `uploads/${safeSlug}/photos/${film.id}-${safeShot}-${Date.now()}.png`;
+          const pngFullPath = store.resolveSafeFilePath(pngRel);
+
+          const result = await generateVisualImageWithAI({
+            brand,
+            prompt: promptToUse,
+            stylePreset,
+            aspectRatio: film.aspectRatio,
+            referenceImageLocalPaths: refPaths,
+            outputPngPath: pngFullPath,
+            apiKey: process.env.GEMINI_API_KEY,
           });
-          if (!compiled.ok) {
-            sendJson(res, 400, compiled);
+          if (!result.ok) {
+            sendJson(res, 400, result);
             return;
           }
+
+          const publicUrl = `/workspace-files/${pngRel}`;
           const latestFilm = store.getStoryFilm(film.id) ?? film;
           const updatedShots = latestFilm.renderProps.shots.map((s) =>
             s.id === targetShot.id
               ? {
                   ...s,
-                  prop3d: "sculta-glb" as const,
-                  scultaPipeCode: code,
-                  glbSrc: `/workspace-files/${glbRel}`,
+                  engine: "visual-scene" as const,
+                  visualStylePreset: stylePreset,
+                  visualImageSrc: publicUrl,
+                  aiVideoPrompt: promptToUse,
+                  aiVideoFirstFrameSrc: publicUrl,
                 }
               : s,
           );
@@ -1233,7 +1327,24 @@ export function createReelForgeServer(options?: {
               shots: updatedShots,
             },
           });
-          sendJson(res, 200, { ok: true, message: compiled.message, storyFilm: updated });
+
+          // Also mirror in the unified Higgsfield-style Visual Studio gallery
+          store.saveVisualAsset({
+            id: `vis-${crypto.randomUUID().slice(0, 8)}`,
+            brandId: brand.id,
+            kind: "image",
+            title: `${targetShot.title} · ${film.title.slice(0, 32)}`,
+            prompt: promptToUse,
+            stylePreset,
+            aspectRatio: film.aspectRatio,
+            model: result.model,
+            url: publicUrl,
+            transparentBackground: false,
+            estimatedUsd: result.estimatedUsd,
+            createdAt: new Date().toISOString(),
+          });
+
+          sendJson(res, 200, { ok: true, message: result.message, storyFilm: updated });
           return;
         }
 

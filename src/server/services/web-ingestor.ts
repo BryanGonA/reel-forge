@@ -1,5 +1,10 @@
 import type { SourceItem } from "../../shared/types.ts";
-import { isPrivateOrReservedIp, safeFetchPublicText } from "../security/url-guard.ts";
+import {
+  isPrivateOrReservedIp,
+  resolveAndValidatePublicUrl,
+  safeFetchPublicText,
+} from "../security/url-guard.ts";
+import { ingestSocialReference } from "./social-ingestor.ts";
 
 function decodeEntities(input: string): string {
   return input
@@ -174,6 +179,16 @@ export async function ingestWebUrl(
   rawUrl: string,
   fetchImpl?: typeof fetch,
 ): Promise<SourceItem> {
+  if (!fetchImpl) {
+    const validated = await resolveAndValidatePublicUrl(rawUrl);
+    const host = validated.url.hostname.toLowerCase();
+    if (host === "instagram.com" || host.endsWith(".instagram.com") || host === "instagr.am") {
+      return ingestSocialReference({ platform: "instagram", url: validated.url.toString() });
+    }
+    if (host === "tiktok.com" || host.endsWith(".tiktok.com")) {
+      return ingestSocialReference({ platform: "tiktok", url: validated.url.toString() });
+    }
+  }
   const { finalUrl, text } = await safeFetchPublicText(rawUrl, { fetchImpl });
   const extracted = extractWebPageMetadata(text, finalUrl);
   return {

@@ -3,16 +3,13 @@ import { Composition, Still, type CalculateMetadataFunction } from "remotion";
 import {
   PostStillPropsSchema,
   ReelRenderPropsSchema,
-  Scene3DPropsSchema,
   StoryFilmRenderPropsSchema,
   StoryStillPropsSchema,
   type PostStillProps,
   type ReelRenderProps,
-  type Scene3DProps,
   type StoryFilmRenderProps,
   type StoryStillProps,
 } from "../shared/types.ts";
-import { Scene3DVideo } from "./Scene3DVideo.tsx";
 import { SocialPostStill } from "./SocialPostStill.tsx";
 import { StoryArcStill } from "./StoryArcStill.tsx";
 import { StoryFilmVideo } from "./StoryFilmVideo.tsx";
@@ -37,7 +34,7 @@ const DEFAULT_REEL_PROPS: ReelRenderProps = {
       headline: "¿POR QUÉ TU COMPETENCIA VENDE MÁS CARO?",
     },
     {
-      atSeconds: 2.4,
+      atSeconds: 3,
       layout: "versus",
       eyebrow: "EL 90% IGNORA ESTO",
       badTitle: "Presentación genérica",
@@ -46,7 +43,7 @@ const DEFAULT_REEL_PROPS: ReelRenderProps = {
       goodSub: "Se ve premium y sube tu margen",
     },
     {
-      atSeconds: 10.5,
+      atSeconds: 9.5,
       layout: "loop_cta",
       badge: "MÁNDASELO A UN EMPRENDEDOR",
       headline: "QUE AÚN SE PREGUNTA…",
@@ -71,8 +68,8 @@ const DEFAULT_POST_PROPS: PostStillProps = {
     id: "slide-1",
     role: "cover",
     eyebrow: "SECRETO DE MARCA",
-    headline: "Por qué la presentación duplica el valor percibido",
-    body: "Desliza y descubre cómo una identidad clara transforma cada pedido.",
+    headline: "Por qué tu presentación define tu margen",
+    body: "Desliza para ver la fórmula en 4 pasos.",
   },
 };
 
@@ -96,17 +93,59 @@ const DEFAULT_STORY_PROPS: StoryStillProps = {
   },
 };
 
-const DEFAULT_SCENE3D_PROPS: Scene3DProps = {
-  id: "demo-3d",
+const DEFAULT_STORY_FILM_PROPS: StoryFilmRenderProps = {
+  id: "demo-story-film",
   brandName: "Demo Studio",
   handle: "@tu_marca",
+  aspectRatio: "9:16",
   fps: 30,
-  durationSeconds: 8,
-  preset: "bottle-label",
-  headline: "Tu empaque en 3D real",
-  sublabel: "Generado con Three.js y Sculta sin instalar Blender",
-  cameraMotion: "orbit-360",
-  lightingMood: "studio-soft",
+  durationSeconds: 14,
+  avatarName: "Presentador",
+  captions: [],
+  shots: [
+    {
+      id: "shot-1",
+      title: "Gancho visual",
+      engine: "visual-scene",
+      durationSeconds: 4.5,
+      eyebrow: "HISTORIA REAL",
+      onScreenHeadline: "Casi pierdo mi mejor cliente por este detalle",
+      dialogue: "Casi pierdo mi mejor cliente por entregar un pedido sin identidad.",
+      cameraMove: "dolly-in",
+      visualStylePreset: "editorial-lifestyle",
+      aiVideoPrompt: "Warm editorial close-up of hands unboxing a custom package, golden hour light.",
+      aiVideoQuality: "720p",
+      aiVideoMuted: true,
+    },
+    {
+      id: "shot-2",
+      title: "Revelación cinematográfica",
+      engine: "ai-video",
+      durationSeconds: 4.5,
+      eyebrow: "EL CAMBIO",
+      onScreenHeadline: "Un empaque pensado para presumir",
+      dialogue: "Bastó un solo detalle personalizado para cambiar por completo la experiencia.",
+      cameraMove: "pan-right",
+      visualStylePreset: "product-3d-octane",
+      aiVideoPrompt: "Commercial 3D Octane studio product orbit of luxury custom packaging.",
+      aiVideoQuality: "720p",
+      aiVideoMuted: true,
+    },
+    {
+      id: "shot-3",
+      title: "Cierre editorial",
+      engine: "motion-title",
+      durationSeconds: 5,
+      eyebrow: "TU TURNO",
+      onScreenHeadline: "Hoy mis clientes suben cada pedido a redes",
+      dialogue: "Guarda esta historia si quieres que tu marca también sea inolvidable.",
+      cameraMove: "zoom-out",
+      visualStylePreset: "studio-minimal",
+      aiVideoPrompt: "",
+      aiVideoQuality: "720p",
+      aiVideoMuted: true,
+    },
+  ],
 };
 
 const calculateReelMetadata: CalculateMetadataFunction<ReelRenderProps> = async ({
@@ -129,80 +168,6 @@ const calculatePostMetadata: CalculateMetadataFunction<PostStillProps> = async (
   height: props.format === "1:1" ? 1080 : 1350,
   defaultOutName: `${props.id}-slide-${props.slideIndex + 1}.png`,
 });
-
-const calculateScene3DMetadata: CalculateMetadataFunction<Scene3DProps> = async ({
-  props,
-}) => {
-  const fps = props.fps ?? 30;
-  return {
-    fps,
-    width: 1080,
-    height: 1920,
-    durationInFrames: Math.max(fps * 4, Math.round(props.durationSeconds * fps)),
-    defaultOutName: `${props.id}.mp4`,
-  };
-};
-
-const DEFAULT_STORY_FILM_PROPS: StoryFilmRenderProps = {
-  id: "demo-story-film",
-  brandName: "Demo Studio",
-  handle: "@tu_marca",
-  aspectRatio: "9:16",
-  fps: 30,
-  durationSeconds: 16,
-  avatarName: "Sofi 3D",
-  captions: [],
-  shots: [
-    {
-      id: "shot-1",
-      title: "Gancho narrativo",
-      engine: "avatar-3d",
-      durationSeconds: 4.5,
-      eyebrow: "HISTORIA REAL",
-      onScreenHeadline: "Casi pierdo mi mejor cliente por este detalle",
-      dialogue: "Casi pierdo mi mejor cliente por entregar un pedido sin identidad.",
-      emotion: "surprised",
-      cameraMove: "dolly-in",
-      prop3d: "gift-box",
-      scultaPipeCode: "",
-      aiVideoPrompt: "",
-      aiVideoQuality: "720p",
-      aiVideoMuted: true,
-    },
-    {
-      id: "shot-2",
-      title: "Revelación 3D",
-      engine: "product-3d",
-      durationSeconds: 4,
-      eyebrow: "EL CAMBIO EN 3D",
-      onScreenHeadline: "Un empaque pensado para presumir",
-      dialogue: "Bastó un solo detalle personalizado para cambiar por completo la experiencia.",
-      emotion: "excited",
-      cameraMove: "orbit",
-      prop3d: "bottle",
-      scultaPipeCode: "",
-      aiVideoPrompt: "",
-      aiVideoQuality: "720p",
-      aiVideoMuted: true,
-    },
-    {
-      id: "shot-3",
-      title: "Cierre con personaje",
-      engine: "avatar-3d",
-      durationSeconds: 4,
-      eyebrow: "RESULTADO",
-      onScreenHeadline: "Hoy mis clientes suben cada pedido a redes",
-      dialogue: "Guarda esta historia si quieres que tu marca también sea inolvidable.",
-      emotion: "happy",
-      cameraMove: "close-up",
-      prop3d: "floating-card",
-      scultaPipeCode: "",
-      aiVideoPrompt: "",
-      aiVideoQuality: "720p",
-      aiVideoMuted: true,
-    },
-  ],
-};
 
 const calculateStoryFilmMetadata: CalculateMetadataFunction<StoryFilmRenderProps> = async ({
   props,
@@ -248,17 +213,6 @@ export const RemotionRoot: React.FC = () => (
       width={1080}
       height={1920}
       defaultProps={DEFAULT_STORY_PROPS}
-    />
-    <Composition
-      id="Scene3DVideo"
-      component={Scene3DVideo}
-      schema={Scene3DPropsSchema}
-      durationInFrames={Math.round(DEFAULT_SCENE3D_PROPS.durationSeconds * 30)}
-      fps={30}
-      width={1080}
-      height={1920}
-      defaultProps={DEFAULT_SCENE3D_PROPS}
-      calculateMetadata={calculateScene3DMetadata}
     />
     <Composition
       id="StoryFilmVideo"

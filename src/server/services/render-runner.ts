@@ -7,7 +7,6 @@ import type {
   PostProject,
   PostStillProps,
   ReelProject,
-  Scene3DProject,
   StoryFilmProject,
   StoryProject,
   StoryStillProps,
@@ -16,7 +15,7 @@ import type { WorkspaceStore } from "../storage/workspace-store.ts";
 
 export interface RenderJobState {
   id: string;
-  kind: "reel" | "post" | "story" | "scene3d" | "storyfilm";
+  kind: "reel" | "post" | "story" | "storyfilm";
   projectId: string;
   status: "queued" | "bundling" | "rendering" | "done" | "error";
   progress: number;
@@ -283,71 +282,6 @@ export class RenderRunner {
     return job;
   }
 
-  startScene3DRender(scene: Scene3DProject): RenderJobState {
-    const jobId = `job-${crypto.randomUUID().slice(0, 10)}`;
-    const job: RenderJobState = {
-      id: jobId,
-      kind: "scene3d",
-      projectId: scene.id,
-      status: "bundling",
-      progress: 5,
-      outputs: [],
-    };
-    this.jobs.set(jobId, job);
-
-    void (async () => {
-      try {
-        const serveUrl = await this.ensureBundle();
-        job.status = "rendering";
-        job.progress = 12;
-
-        const inputProps = {
-          ...scene.renderProps,
-          assetBaseUrl: this.apiBaseUrl,
-        };
-
-        const composition = await selectComposition({
-          serveUrl,
-          id: "Scene3DVideo",
-          inputProps,
-          chromeMode: "chrome-for-testing",
-          chromiumOptions: { gl: "angle" },
-        });
-
-        const mp4Rel = `renders/${scene.id}.mp4`;
-        const mp4Path = this.store.resolveSafeFilePath(mp4Rel);
-
-        await renderMedia({
-          composition,
-          serveUrl,
-          codec: "h264",
-          outputLocation: mp4Path,
-          inputProps,
-          chromeMode: "chrome-for-testing",
-          chromiumOptions: { gl: "angle" },
-          onProgress: ({ progress }) => {
-            job.progress = Math.min(98, Math.max(15, Math.round(15 + progress * 83)));
-          },
-        });
-
-        const latestScene = this.store.getScene3D(scene.id) ?? scene;
-        this.store.saveScene3D({
-          ...latestScene,
-          lastRenderedMp4: `/workspace-files/${mp4Rel}`,
-        });
-
-        job.status = "done";
-        job.progress = 100;
-        job.outputs = [`/workspace-files/${mp4Rel}`];
-      } catch (error) {
-        job.status = "error";
-        job.error = error instanceof Error ? error.message : String(error);
-      }
-    })();
-
-    return job;
-  }
-
   startStoryFilmRender(film: StoryFilmProject): RenderJobState {
     const jobId = `job-${crypto.randomUUID().slice(0, 10)}`;
     const job: RenderJobState = {
@@ -376,7 +310,6 @@ export class RenderRunner {
           id: "StoryFilmVideo",
           inputProps,
           chromeMode: "chrome-for-testing",
-          chromiumOptions: { gl: "angle" },
         });
 
         const mp4Rel = `renders/${film.id}.mp4`;
@@ -389,7 +322,6 @@ export class RenderRunner {
           outputLocation: mp4Path,
           inputProps,
           chromeMode: "chrome-for-testing",
-          chromiumOptions: { gl: "angle" },
           onProgress: ({ progress }) => {
             job.progress = Math.min(98, Math.max(15, Math.round(15 + progress * 83)));
           },

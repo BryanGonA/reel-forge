@@ -1,10 +1,12 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
   assertLocalVoiceStudioUrl,
   assertSafePublicUrl,
   isPrivateOrReservedIp,
+  normalizePublicUrlInput,
   pinnedHttpGet,
   resolveAndValidatePublicUrl,
   safeFetchPublicText,
@@ -146,12 +148,27 @@ describe("assertSafePublicUrl, DNS pinning & safeFetchPublicText", () => {
     expect(result.text).toContain("Test Store");
   });
 
-  it("executes real pinnedHttpGet over Node http.request with custom lookup (Node 20+ autoSelectFamily)", async () => {
+  it("auto-normalizes schemeless public domains while still blocking local/private URLs", async () => {
+    expect(normalizePublicUrlInput("shop.example.com/custom-stickers")).toBe(
+      "https://shop.example.com/custom-stickers",
+    );
+    expect(normalizePublicUrlInput("file:///etc/passwd")).toBe("file:///etc/passwd");
+    const resolved = await resolveAndValidatePublicUrl("example.com/shop", publicDns);
+    expect(resolved.url.toString()).toBe("https://example.com/shop");
+    await expect(assertSafePublicUrl("localhost:3001/api/health", publicDns)).rejects.toThrow();
+    await expect(assertSafePublicUrl("127.0.0.1:3001", publicDns)).rejects.toThrow();
+  });
+
+  it("executes real pinnedHttpGet over Node http.request with gzip decompression and custom lookup", async () => {
     let seenHost = "";
     const srv = http.createServer((req, res) => {
       seenHost = req.headers.host ?? "";
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end("<html><title>Pinned OK</title></html>");
+      const gz = gzipSync(Buffer.from("<html><title>Pinned Gzip OK</title></html>", "utf8"));
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Encoding": "gzip",
+      });
+      res.end(gz);
     });
     await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
     try {
@@ -166,7 +183,7 @@ describe("assertSafePublicUrl, DNS pinning & safeFetchPublicText", () => {
         5_000,
       );
       expect(result.status).toBe(200);
-      expect(result.body.toString("utf8")).toContain("Pinned OK");
+      expect(result.body.toString("utf8")).toContain("Pinned Gzip OK");
       expect(seenHost).toBe(`store.example.test:${addr.port}`);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));

@@ -2,10 +2,50 @@ import { lookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
+import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 
-const MAX_REDIRECTS = 3;
-const DEFAULT_TIMEOUT_MS = 12_000;
+const MAX_REDIRECTS = 5;
+const DEFAULT_TIMEOUT_MS = 14_000;
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
+
+const BROWSER_USER_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+export function normalizePublicUrlInput(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return trimmed;
+  // Preserve explicit schemes (including blocked ones like file:// or ftp://) for validation
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.startsWith("//")) {
+    return `https:${trimmed}`;
+  }
+  return `https://${trimmed}`;
+}
+
+function decodeCompressedBody(
+  body: Buffer,
+  contentEncoding: string | undefined,
+  maxBytes: number,
+): Buffer {
+  const enc = (contentEncoding || "").trim().toLowerCase();
+  if (!enc || enc === "identity" || body.byteLength === 0) return body;
+  try {
+    if (enc.includes("br")) {
+      return brotliDecompressSync(body, { maxOutputLength: maxBytes });
+    }
+    if (enc.includes("gzip")) {
+      return gunzipSync(body, { maxOutputLength: maxBytes });
+    }
+    if (enc.includes("deflate")) {
+      return inflateSync(body, { maxOutputLength: maxBytes });
+    }
+  } catch {
+    throw new Error("Remote response failed decompression or exceeded size limit.");
+  }
+  return body;
+}
 
 function parseIpv4Parts(ip: string): [number, number, number, number] | null {
   const parts = ip.split(".");
@@ -172,7 +212,7 @@ export async function resolveAndValidatePublicUrl(
 ): Promise<ValidatedPublicTarget> {
   let parsed: URL;
   try {
-    parsed = new URL(rawUrl.trim());
+    parsed = new URL(normalizePublicUrlInput(rawUrl));
   } catch {
     throw new Error("Invalid URL format.");
   }
@@ -255,8 +295,10 @@ export function pinnedHttpGet(
         method: "GET",
         headers: {
           Host: target.url.host,
-          "User-Agent": "ReelForgeBot/1.0 (+local-studio)",
+          "User-Agent": BROWSER_USER_AGENT,
           Accept: "text/html,application/json,application/xhtml+xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "es-419,es;q=0.9,en;q=0.8",
+          "Accept-Encoding": "gzip, deflate, br",
         },
         servername: isHttps && isIP(bareHost) === 0 ? bareHost : undefined,
         // Pin DNS resolution to the pre-validated IP to prevent DNS rebinding TOCTOU
@@ -308,7 +350,17 @@ export function pinnedHttpGet(
         });
 
         res.on("end", () => {
-          resolve({ status, location, contentType, body: Buffer.concat(chunks) });
+          try {
+            const rawBody = Buffer.concat(chunks);
+            const contentEncoding =
+              typeof res.headers["content-encoding"] === "string"
+                ? res.headers["content-encoding"]
+                : undefined;
+            const decoded = decodeCompressedBody(rawBody, contentEncoding, maxBytes);
+            resolve({ status, location, contentType, body: decoded });
+          } catch (err) {
+            reject(err);
+          }
         });
 
         res.on("error", reject);
@@ -343,8 +395,9 @@ export async function safeFetchPublicText(
         method: "GET",
         redirect: "manual",
         headers: {
-          "User-Agent": "ReelForgeBot/1.0 (+local-studio)",
+          "User-Agent": BROWSER_USER_AGENT,
           Accept: "text/html,application/json,application/xhtml+xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "es-419,es;q=0.9,en;q=0.8",
         },
         signal: AbortSignal.timeout(timeoutMs),
       });

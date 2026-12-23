@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createReelForgeServer } from "../src/server/index.ts";
-import { sanitizeScultaPipeCode } from "../src/server/services/studio-3d.ts";
+import { VISUAL_STYLE_LIST } from "../src/shared/visual-styles.ts";
 import {
   contrastRatio,
   deriveBrandArtDirection,
@@ -343,11 +343,10 @@ describe("Local HTTP Server API smoke & security checks", () => {
       const redesigned = (await redesignRes.json()) as { artDirection: { styleName: string } };
       expect(redesigned.artDirection.styleName.length).toBeGreaterThan(2);
 
-      // 5c. ReelForge 2.0: Marketing Psychology, Express Factory Pack, Stories, 3D Studio + .glb, Avatars
+      // 5c. ReelForge 2.0: Marketing Psychology, Express Factory Pack, Stories, Higgsfield Visual Studio & Avatars
       expect(MARKETING_ANGLE_LIST.length).toBe(6);
+      expect(VISUAL_STYLE_LIST.length).toBe(6);
       expect(buildMarketingPromptBlock("loss-aversion")).toContain("Loss Aversion");
-      expect(() => sanitizeScultaPipeCode("")).toThrow();
-      expect(() => sanitizeScultaPipeCode("a".repeat(20_000))).toThrow();
 
       const packRes = await fetch(`${base}/api/factory/pack`, {
         method: "POST",
@@ -368,38 +367,24 @@ describe("Local HTTP Server API smoke & security checks", () => {
       expect(pack.story.frames.length).toBeGreaterThanOrEqual(3);
       expect(pack.advice.whyItWorks.length).toBeGreaterThan(10);
 
-      const scene3dRes = await fetch(`${base}/api/scenes3d/generate`, {
+      // Visual Studio gallery & strict local reference validation (blocks SSRF/traversal)
+      const visListRes = await fetch(`${base}/api/visuals?brandId=${brandId}`);
+      expect(visListRes.status).toBe(200);
+
+      const badVisRef = await fetch(`${base}/api/visuals/generate-image`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
         body: JSON.stringify({
           brandId,
-          prompt: "Botella 3D con etiqueta",
-          preset: "bottle-label",
+          prompt: "Empaque 3D Octane",
+          stylePreset: "product-3d-octane",
+          aspectRatio: "9:16",
+          referenceImageUrls: ["http://169.254.169.254/latest/meta-data/"],
         }),
       });
-      expect(scene3dRes.status).toBe(201);
-      const scene3d = (await scene3dRes.json()) as {
-        scene: { id: string; scultaPipeCode: string };
-      };
-      expect(scene3d.scene.scultaPipeCode).toContain("cylinder");
+      expect(badVisRef.status).toBe(400);
 
-      // Upload .glb binary model and verify model/gltf-binary + sandbox CSP
-      const glbUpload = await fetch(
-        `${base}/api/ingest/upload?category=models&filename=bottle.glb&brandSlug=demo`,
-        {
-          method: "POST",
-          headers: { "X-ReelForge-Client": "1" },
-          body: Buffer.from("glTF", "ascii"),
-        },
-      );
-      expect(glbUpload.status).toBe(201);
-      const glbData = (await glbUpload.json()) as { publicUrl: string };
-      const glbServed = await fetch(`${base}${glbData.publicUrl}`);
-      expect(glbServed.status).toBe(200);
-      expect(glbServed.headers.get("content-type")).toBe("model/gltf-binary");
-      expect(glbServed.headers.get("content-security-policy")).toContain("sandbox");
-
-      // Create, update 3D appearance & delete Persistent Avatar
+      // Create, update & use Persistent Avatar
       const avRes = await fetch(`${base}/api/avatars`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
@@ -408,48 +393,27 @@ describe("Local HTTP Server API smoke & security checks", () => {
           name: "Sofi",
           role: "Host",
           visualPrompt: "Ilustración editorial vibrante",
-          avatar3d: {
-            skinColor: "#F2C4A2",
-            hairColor: "#241916",
-            outfitColor: "#E63956",
-            accentColor: "#F5C451",
-            accessory: "glasses",
-          },
         }),
       });
       expect(avRes.status).toBe(201);
-      const av = (await avRes.json()) as {
-        avatar: { id: string; avatar3d?: { accessory: string } };
-      };
-      expect(av.avatar.avatar3d?.accessory).toBe("glasses");
+      const av = (await avRes.json()) as { avatar: { id: string; role: string } };
 
       const avPut = await fetch(`${base}/api/avatars/${av.avatar.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
-        body: JSON.stringify({
-          avatar3d: {
-            skinColor: "#F2C4A2",
-            hairColor: "#241916",
-            outfitColor: "#141210",
-            accentColor: "#F5C451",
-            accessory: "headphones",
-          },
-        }),
+        body: JSON.stringify({ role: "Directora creativa" }),
       });
       expect(avPut.status).toBe(200);
-      const avUpdated = (await avPut.json()) as {
-        avatar: { avatar3d?: { accessory: string; outfitColor: string } };
-      };
-      expect(avUpdated.avatar.avatar3d?.accessory).toBe("headphones");
-      expect(avUpdated.avatar.avatar3d?.outfitColor).toBe("#141210");
+      const avUpdated = (await avPut.json()) as { avatar: { role: string } };
+      expect(avUpdated.avatar.role).toBe("Directora creativa");
 
-      // 5d. 3D Video-Stories (StoryFilm with Shot Routing + 3D Avatar + AI Redesign)
+      // 5d. Video-Stories (StoryFilm with Shot Routing + AI Visuals + AI Redesign)
       const sfGenRes = await fetch(`${base}/api/story-films/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-ReelForge-Client": "1" },
         body: JSON.stringify({
           brandId,
-          premise: "Cómo un empaque con stickers 3D convierte un pedido en viral",
+          premise: "Cómo un empaque con stickers sorprende a cada cliente",
           aspectRatio: "9:16",
           angle: "curiosity-gap",
           avatarId: av.avatar.id,
@@ -461,14 +425,12 @@ describe("Local HTTP Server API smoke & security checks", () => {
           id: string;
           renderProps: {
             avatarName: string;
-            avatar3d?: { accessory: string };
             shots: Array<{ id: string; engine: string; durationSeconds: number }>;
             durationSeconds: number;
           };
         };
       };
       expect(sfGen.storyFilm.renderProps.avatarName).toBe("Sofi");
-      expect(sfGen.storyFilm.renderProps.avatar3d?.accessory).toBe("headphones");
       expect(sfGen.storyFilm.renderProps.shots.length).toBeGreaterThanOrEqual(3);
 
       const sfUpdateRes = await fetch(`${base}/api/story-films/${sfGen.storyFilm.id}`, {
